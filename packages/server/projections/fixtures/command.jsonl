@@ -1,0 +1,19 @@
+{"at":0,"line":{"type":"command_lifecycle","state":"queued","command_uuid":"message-1"}}
+{"at":14,"line":{"type":"command_lifecycle","state":"started","command_uuid":"message-1"}}
+{"at":151,"line":{"type":"system","subtype":"init","user_message_uuids":["message-1"]}}
+{"at":153,"line":{"type":"system","subtype":"status","status":"requesting","user_message_uuids":["message-1"]}}
+{"at":1801,"line":{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"tool-1","name":"Bash"}]},"user_message_uuids":["message-1"]}}
+{"at":1848,"line":{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"task-1","run_id":"run-1","task_type":"local_bash","description":"work"}]}}
+{"at":1848,"line":{"type":"system","subtype":"task_started","is_backgrounded":true,"task_id":"task-1","run_id":"run-1","tool_use_id":"tool-1","task_type":"local_bash"}}
+{"at":1853,"line":{"type":"user","parent_tool_use_id":null,"message":{"content":[{"type":"tool_result","tool_use_id":"tool-1"}]}}}
+{"at":1855,"line":{"type":"system","subtype":"status","status":"requesting","user_message_uuids":["message-1"]}}
+{"at":2598,"line":{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"STARTED"}]}}}
+{"at":2609,"line":{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","user_message_uuids":["message-1"]}}
+{"at":2612,"line":{"type":"command_lifecycle","state":"completed","command_uuid":"message-1"}}
+{"at":21858,"line":{"type":"system","subtype":"task_updated","task_id":"task-1","run_id":"run-1","patch":{"status":"completed"}}}
+{"at":21860,"line":{"type":"system","subtype":"task_notification","status":"completed","task_id":"task-1","run_id":"run-1","tool_use_id":"tool-1"}}
+{"at":21861,"line":{"type":"system","subtype":"background_tasks_changed","tasks":[]}}
+{"at":21867,"line":{"type":"system","subtype":"init"}}
+{"at":21868,"line":{"type":"system","subtype":"status","status":"requesting"}}
+{"at":22778,"line":{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"COMMAND OVER"}]}}}
+{"at":22789,"line":{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","origin":{"kind":"task-notification","runId":"run-1"}}}

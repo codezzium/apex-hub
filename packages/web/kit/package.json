@@ -1,0 +1,25 @@
+{
+  "name": "@apex-hub/web-kit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "license": "FSL-1.1-ALv2",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles.css",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.10.0",
+    "lucide-react": "1.89.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@apex-hub/web-admin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "exports": {
+    ".": "./src/index.ts",
+    "./page": "./src/admin-app.tsx",
+    "./styles.css": "./src/styles.css"
+  },
+  "dependencies": {
+    "@apex-hub/protocol": "workspace:*",
+    "@apex-hub/web-kit": "workspace:*",
+    "@apex-hub/web-sync": "workspace:*",
+    "lucide-react": "1.89.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0"
+  }
+}

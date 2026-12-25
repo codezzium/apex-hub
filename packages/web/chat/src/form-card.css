@@ -1,0 +1,73 @@
+.form-says {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.form-page {
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+}
+
+.form-item {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 0.875rem;
+}
+
+.form-item > .form-name {
+  padding: 0;
+  font-weight: 500;
+}
+
+.form-name > small,
+.form-item > small {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.form-item > small {
+  overflow-wrap: anywhere;
+}
+
+.form-fault,
+.form-item > .form-fault {
+  color: var(--destructive);
+}
+
+.form-item > .form-opts {
+  display: grid;
+  gap: 0;
+  max-height: 16rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.form-item > .ask-opt,
+.form-opts .ask-opt {
+  display: flex;
+  gap: 0.625rem;
+}
+
+.form-item textarea.input {
+  min-height: 2.25rem;
+  max-height: 12rem;
+  padding-block: 0.4375rem;
+  field-sizing: content;
+  resize: none;
+}
+
+@media (pointer: coarse) {
+  .form-page {
+    padding-block: 0.75rem;
+  }
+
+  .form-item .input {
+    min-height: 2.75rem;
+  }
+}

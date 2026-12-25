@@ -1,0 +1,77 @@
+{
+  "client": {
+    "valid": [
+      { "t": "hello", "proto": [1, 1], "build": "dev", "subs": [] },
+      {
+        "t": "hello",
+        "proto": [1, 3],
+        "build": "0.1.0",
+        "subs": [{ "topic": "s:s_01", "after": 42 }, { "topic": "sidebar" }]
+      },
+      {
+        "t": "req",
+        "id": 1,
+        "op": "sessions.send",
+        "args": { "sessionId": "s_01", "text": "merhaba" },
+        "opId": "6f1c0e2a-1b7e-4b8e-9a51-0c2d5f7e9b11"
+      },
+      { "t": "req", "id": 2, "op": "fixture.items.add", "args": null },
+      { "t": "sub", "topic": "fixture.items:k1", "after": 0 },
+      { "t": "unsub", "topic": "s:s_01" },
+      { "t": "pause" },
+      { "t": "resume", "subs": [{ "topic": "s:s_01", "after": 7 }] }
+    ],
+    "invalid": [
+      { "t": "hello", "proto": [2, 1], "build": "dev", "subs": [] },
+      { "t": "hello", "proto": [1], "build": "dev", "subs": [] },
+      { "t": "hello", "proto": [0, 1], "build": "dev", "subs": [] },
+      { "t": "req", "id": 0, "op": "sessions.send", "args": {} },
+      { "t": "req", "id": 1, "op": "sessions", "args": {} },
+      { "t": "req", "id": 1, "op": "Sessions.send", "args": {} },
+      { "t": "req", "id": 1.5, "op": "sessions.send", "args": {} },
+      { "t": "req", "id": 1, "op": "sessions.send", "args": {}, "opId": "" },
+      { "t": "sub", "topic": "s:", "after": 0 },
+      { "t": "sub", "topic": "s:x", "after": -1 },
+      { "t": "nope" },
+      { "id": 1 },
+      "hello",
+      null
+    ]
+  },
+  "hub": {
+    "valid": [
+      {
+        "t": "welcome",
+        "proto": 1,
+        "bootId": "b_01",
+        "me": { "realm": "user", "id": "u_01", "locale": "tr" },
+        "heads": { "s:s_01": 42 }
+      },
+      { "t": "res", "id": 1, "ok": true, "data": { "seq": 43 } },
+      { "t": "res", "id": 2, "ok": false, "err": { "code": "machine_offline", "retry": true } },
+      {
+        "t": "res",
+        "id": 3,
+        "ok": false,
+        "err": { "code": "invalid", "retry": false, "message": "text is empty" }
+      },
+      { "t": "ev", "topic": "s:s_01", "kind": "events", "data": { "items": [] } },
+      { "t": "behind", "topic": "s:s_01", "head": 900 },
+      { "t": "reload" }
+    ],
+    "invalid": [
+      {
+        "t": "welcome",
+        "proto": 1,
+        "bootId": "b",
+        "me": { "realm": "root", "id": "u", "locale": "tr" },
+        "heads": {}
+      },
+      { "t": "res", "id": 1, "ok": false, "err": { "code": "teapot", "retry": false } },
+      { "t": "res", "id": 1, "ok": false },
+      { "t": "res", "id": 1, "ok": "yes", "data": 1 },
+      { "t": "ev", "topic": "BAD", "kind": "events", "data": 1 },
+      { "t": "behind", "topic": "s:x", "head": -2 }
+    ]
+  }
+}

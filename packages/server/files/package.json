@@ -1,0 +1,21 @@
+{
+  "name": "@apex-hub/server-files",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@apex-hub/machine-scripts": "workspace:*",
+    "@apex-hub/machine-ssh": "workspace:*",
+    "@apex-hub/protocol": "workspace:*",
+    "@apex-hub/server-attachments": "workspace:*",
+    "@apex-hub/server-fleet": "workspace:*",
+    "@apex-hub/server-kernel": "workspace:*",
+    "@apex-hub/server-sessions": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

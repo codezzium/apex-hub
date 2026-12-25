@@ -1,0 +1,283 @@
+.log [data-path],
+.file-view [data-path] {
+  color: inherit;
+  text-decoration: underline dotted color-mix(in oklch, currentColor 55%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.typeset a[data-path] {
+  color: var(--info);
+}
+
+.log [data-path]:hover,
+.file-view [data-path]:hover {
+  text-decoration-style: solid;
+  text-decoration-color: currentColor;
+}
+
+:is(.log, .file-view) [data-path]:focus-visible {
+  border-radius: calc(var(--radius) - 4px);
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.bubble a {
+  color: var(--info);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.typeset table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.typeset :is(th, td) {
+  min-width: 5rem;
+  max-width: 28rem;
+  overflow-wrap: break-word;
+}
+
+.dialog.file-view {
+  display: flex;
+  flex-direction: column;
+  width: min(64rem, 100%);
+  height: min(56rem, calc(100dvh - 2rem));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.file-view > .dialog-head {
+  flex: none;
+  padding: 1rem 1.25rem 0;
+}
+
+.file-view > .dialog-head h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-view > .dialog-head > .dialog-x {
+  margin-right: -0.25rem;
+}
+
+.file-view > .dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.file-view .problem {
+  margin: 0.75rem 1.25rem;
+}
+
+.fv-top {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 1.25rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.fv-top > p {
+  display: flex;
+  flex: 1 1 12rem;
+  align-items: baseline;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.fv-folder {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fv-weight {
+  flex: none;
+  font-size: var(--text-xs);
+}
+
+.fv-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+  overscroll-behavior: contain;
+}
+
+.fv-body:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+.fv-body > .typeset {
+  max-width: 54rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem 2rem;
+}
+
+.fv-body .typeset p {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.fv-body .typeset blockquote p {
+  color: var(--muted-foreground);
+}
+
+.fv-body[data-kind="image"] {
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.fv-body > img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.fv-lines {
+  position: relative;
+  margin: 0;
+  padding: 0.5rem 0 1.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  tab-size: 4;
+}
+
+.fv-lines > code {
+  display: block;
+  font: inherit;
+  counter-reset: fv-line;
+}
+
+.fv-line {
+  display: block;
+  position: relative;
+  padding: 0 1.25rem 0 calc(4ch + 2.25rem);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.fv-line::before {
+  position: absolute;
+  left: 0;
+  width: calc(4ch + 1.25rem);
+  color: var(--muted-foreground);
+  text-align: right;
+  counter-increment: fv-line;
+  content: counter(fv-line);
+  user-select: none;
+}
+
+.fv-line[data-hit],
+.fv-hit {
+  background: color-mix(in oklch, var(--info) 18%, transparent);
+}
+
+.fv-light {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  padding: 0;
+}
+
+.fv-light > code {
+  flex: 1;
+  padding-inline: 0.75rem;
+}
+
+.fv-numbers {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  padding-inline: 1.25rem 0.625rem;
+  background: var(--popover);
+  color: var(--muted-foreground);
+  text-align: right;
+  user-select: none;
+}
+
+.fv-hit {
+  position: absolute;
+  inset-inline: 0;
+  height: 1lh;
+  pointer-events: none;
+}
+
+.dialog .fv-none {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 100%;
+  padding: 2rem 1.25rem;
+  text-align: center;
+}
+
+.dialog .fv-cut {
+  flex: none;
+  padding: 0.5rem 1.25rem;
+  border-top: 1px solid var(--border);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 46rem), (max-height: 30rem) {
+  .dialog-backdrop:has(> .file-view) {
+    padding: 0;
+  }
+
+  .dialog.file-view {
+    width: 100%;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+    border-radius: 0;
+  }
+
+  .file-view > .dialog-head {
+    padding: 0.625rem 1rem 0;
+  }
+
+  .fv-top {
+    padding: 0 1rem 0.625rem;
+  }
+
+  .fv-body > .typeset {
+    padding: 1rem 1rem 1.5rem;
+  }
+
+  .fv-line {
+    padding: 0 0.75rem 0 calc(4ch + 1.125rem);
+  }
+
+  .fv-line::before {
+    width: calc(4ch + 0.375rem);
+  }
+}
+
+@media (max-width: 40rem) {
+  .fv-top > p {
+    flex-basis: 100%;
+  }
+
+  .fv-top > .btn-outline {
+    margin-left: auto;
+  }
+}

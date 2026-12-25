@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["bun"]
+  },
+  "include": ["types/*.d.ts", "packages", "apps", "tools"],
+  "exclude": ["**/node_modules", "**/dist"]
+}

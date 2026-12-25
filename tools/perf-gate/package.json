@@ -1,0 +1,16 @@
+{
+  "name": "@apex-hub/tool-perf-gate",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "dependencies": {
+    "@apex-hub/machine-runs": "workspace:*",
+    "@apex-hub/machine-ssh": "workspace:*",
+    "@apex-hub/server-journal": "workspace:*",
+    "@apex-hub/server-kernel": "workspace:*",
+    "@apex-hub/server-realtime": "workspace:*",
+    "@apex-hub/server-sessions": "workspace:*",
+    "@apex-hub/tool-dev-hub": "workspace:*"
+  }
+}

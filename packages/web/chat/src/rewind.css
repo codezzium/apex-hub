@@ -1,0 +1,57 @@
+.rewind {
+  --rewind-top: max(0rem, 50dvh - 16rem);
+  align-self: start;
+  max-height: calc(100dvh - 2rem - var(--rewind-top));
+  margin-top: var(--rewind-top);
+}
+
+.rewind-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.rewind-body > .dialog-acts {
+  margin-top: 0.25rem;
+}
+
+.rewind-said {
+  margin: 0;
+  padding-left: 0.625rem;
+  overflow: hidden;
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rewind-lead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rewind .rewind-lead > p {
+  color: var(--foreground);
+}
+
+.rewind .rewind-files {
+  max-height: min(12rem, 32dvh);
+  padding: 0.5rem 0.75rem;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  list-style: none;
+  white-space: pre-wrap;
+}
+
+.rewind-files > li {
+  padding-left: 1rem;
+  text-indent: -1rem;
+}
+
+.rewind-files:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

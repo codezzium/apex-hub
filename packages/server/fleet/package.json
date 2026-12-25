@@ -1,0 +1,17 @@
+{
+  "name": "@apex-hub/server-fleet",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@apex-hub/protocol": "workspace:*",
+    "@apex-hub/machine-scripts": "workspace:*",
+    "@apex-hub/machine-ssh": "workspace:*",
+    "@apex-hub/server-kernel": "workspace:*",
+    "@apex-hub/server-store": "workspace:*"
+  }
+}

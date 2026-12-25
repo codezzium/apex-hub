@@ -1,0 +1,229 @@
+.dialog.picture-view {
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  max-width: 100%;
+  max-height: calc(100dvh - 2rem);
+  padding: 1rem;
+  overflow: hidden;
+}
+
+.picture-view > .dialog-head h2 {
+  overflow-wrap: anywhere;
+}
+
+.picture-view > .dialog-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.75rem;
+  min-height: 0;
+}
+
+.picture-view > .dialog-body > img {
+  align-self: center;
+  max-width: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.pin-place {
+  position: relative;
+  z-index: 1;
+  height: 0;
+}
+
+.pin {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  height: 2.25rem;
+  padding: 0 max(1rem, calc((100% - var(--chat-width)) / 2 + 1rem));
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  cursor: pointer;
+  animation: kit-fade var(--dur) var(--ease-out) backwards;
+}
+
+.pin > svg {
+  flex: none;
+}
+
+.pin > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pin:hover {
+  color: var(--foreground);
+}
+
+.pin:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .pin {
+    height: 2.5rem;
+  }
+}
+
+.fold-line > .fold-say {
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fold-line > .fold-say + code {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.fold-trouble {
+  margin: 0 0 0.25rem 1.5rem;
+  overflow: hidden;
+  color: var(--destructive);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fold[open] + .fold-trouble {
+  display: none;
+}
+
+.separator > a::after {
+  content: "";
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+}
+
+.separator > a {
+  position: relative;
+  color: var(--info);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cstatus-open {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cstatus-open:hover {
+  color: var(--foreground);
+}
+
+.cstatus-open:focus-visible {
+  border-radius: calc(var(--radius) - 4px);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+:is(.cstatus-open, .use-card) [data-level="warn"] {
+  color: var(--warn);
+}
+
+:is(.cstatus-open, .use-card) [data-level="bad"] {
+  color: var(--destructive);
+}
+
+.menu.use-card {
+  display: grid;
+  gap: 0.625rem;
+  width: min(20rem, calc(100vw - 1.5rem));
+  padding: 0.875rem;
+  font-size: 0.8125rem;
+}
+
+.use-card > strong {
+  font-weight: 600;
+}
+
+.use-card > ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.use-card li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.use-card b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.use-card small {
+  flex-basis: 100%;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.use-bar {
+  display: block;
+  flex-basis: 100%;
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.use-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+}
+
+@media (pointer: coarse) {
+  .fork-source {
+    position: relative;
+  }
+
+  .fork-source::after {
+    content: "";
+    position: absolute;
+    inset: -0.75rem -0.375rem;
+  }
+
+  .cstatus-open {
+    z-index: 1;
+    min-height: 1.375rem;
+  }
+
+  .cstatus-open::after {
+    content: "";
+    position: absolute;
+    inset: -0.9375rem -0.375rem -0.75rem;
+  }
+}

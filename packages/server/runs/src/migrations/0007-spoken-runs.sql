@@ -1,0 +1,2 @@
+ALTER TABLE runs ADD COLUMN spoke INTEGER NOT NULL DEFAULT 0;
+UPDATE runs SET spoke = 1 WHERE out_offset > 0;

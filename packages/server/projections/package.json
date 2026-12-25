@@ -1,0 +1,16 @@
+{
+  "name": "@apex-hub/server-projections",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@apex-hub/core-transcript": "workspace:*",
+    "@apex-hub/protocol": "workspace:*",
+    "@apex-hub/server-kernel": "workspace:*",
+    "@apex-hub/server-store": "workspace:*"
+  }
+}

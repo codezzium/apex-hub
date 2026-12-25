@@ -1,0 +1,16 @@
+{
+  "name": "@apex-hub/cli-app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "bin": {
+    "apex-hub": "./src/main.ts"
+  },
+  "exports": {
+    ".": "./src/args.ts"
+  },
+  "dependencies": {
+    "@apex-hub/server-app": "workspace:*"
+  }
+}

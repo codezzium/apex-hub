@@ -1,0 +1,29 @@
+{
+  "name": "@apex-hub/web-chat",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "exports": {
+    ".": "./src/index.ts",
+    "./panels": "./src/panels.ts",
+    "./panels.css": "./src/panels.css",
+    "./styles.css": "./src/styles.css",
+    "./words/en": "./src/words/en.ts",
+    "./words/tr": "./src/words/tr.ts"
+  },
+  "dependencies": {
+    "@apex-hub/core-transcript": "workspace:*",
+    "@apex-hub/protocol": "workspace:*",
+    "@apex-hub/web-kit": "workspace:*",
+    "dompurify": "3.5.1",
+    "lucide-react": "1.89.0",
+    "marked": "18.4.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0"
+  }
+}

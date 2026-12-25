@@ -1,0 +1,19 @@
+{"at":0,"line":{"type":"command_lifecycle","state":"queued","command_uuid":"message-1"}}
+{"at":7,"line":{"type":"command_lifecycle","state":"started","command_uuid":"message-1"}}
+{"at":138,"line":{"type":"system","subtype":"init","user_message_uuids":["message-1"]}}
+{"at":160,"line":{"type":"system","subtype":"status","status":"requesting","user_message_uuids":["message-1"]}}
+{"at":2375,"line":{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"tool-1","name":"Agent"}]},"user_message_uuids":["message-1"]}}
+{"at":2389,"line":{"type":"system","subtype":"task_started","is_backgrounded":false,"task_id":"task-1","run_id":"run-1","tool_use_id":"tool-1","task_type":"local_agent"}}
+{"at":2393,"line":{"type":"user","parent_tool_use_id":"tool-1","message":{"content":[{"type":"text","text":"words of the agent"}]}}}
+{"at":4726,"line":{"type":"assistant","parent_tool_use_id":"tool-1","message":{"content":[{"type":"tool_use","id":"tool-2","name":"Bash"}]}}}
+{"at":4782,"line":{"type":"user","parent_tool_use_id":"tool-1","message":{"content":[{"type":"tool_result","tool_use_id":"tool-2"}]}}}
+{"at":6507,"line":{"type":"assistant","parent_tool_use_id":"tool-1","message":{"content":[{"type":"tool_use","id":"tool-3","name":"SubagentHandback"}]}}}
+{"at":6537,"line":{"type":"user","parent_tool_use_id":"tool-1","message":{"content":[{"type":"tool_result","tool_use_id":"tool-3"}]}}}
+{"at":6540,"line":{"type":"system","subtype":"task_updated","task_id":"task-1","run_id":"run-1","patch":{"status":"completed"}}}
+{"at":6541,"line":{"type":"system","subtype":"task_notification","status":"completed","task_id":"task-1","run_id":"run-1","tool_use_id":"tool-1"}}
+{"at":6544,"line":{"type":"user","parent_tool_use_id":null,"message":{"content":[{"type":"tool_result","tool_use_id":"tool-1"}]}}}
+{"at":6546,"line":{"type":"system","subtype":"status","status":"requesting","user_message_uuids":["message-1"]}}
+{"at":9515,"line":{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"thinking"}]}}}
+{"at":9518,"line":{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"A report of Claude."}]}}}
+{"at":9524,"line":{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","user_message_uuids":["message-1"]}}
+{"at":9527,"line":{"type":"command_lifecycle","state":"completed","command_uuid":"message-1"}}

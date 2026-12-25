@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["bun"]
+  },
+  "include": [
+    "types/*.d.ts",
+    "packages/protocol/src",
+    "packages/core/*/src",
+    "packages/server/*/src",
+    "packages/machine/*/src",
+    "apps/server/src",
+    "apps/cli/src",
+    "tools/fixture-module/src/manifest.ts",
+    "tools/fixture-module/src/server",
+    "tools/dev-hub/src",
+    "tools/perf-gate/src"
+  ],
+  "exclude": ["**/*.test.ts", "**/*.test.tsx", "**/node_modules"]
+}

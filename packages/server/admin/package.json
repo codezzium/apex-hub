@@ -1,0 +1,22 @@
+{
+  "name": "@apex-hub/server-admin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@apex-hub/protocol": "workspace:*",
+    "@apex-hub/server-accounts": "workspace:*",
+    "@apex-hub/server-fleet": "workspace:*",
+    "@apex-hub/server-identity": "workspace:*",
+    "@apex-hub/server-kernel": "workspace:*",
+    "@apex-hub/server-runs": "workspace:*",
+    "@apex-hub/server-sessions": "workspace:*",
+    "@apex-hub/server-spaces": "workspace:*",
+    "@apex-hub/server-store": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

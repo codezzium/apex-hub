@@ -1,0 +1,142 @@
+.dialog.changes-panel {
+  --changes-start: 6dvh;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  width: min(60rem, 100%);
+  max-height: calc(100dvh - 2rem - var(--changes-start));
+  margin-top: var(--changes-start);
+  overflow: hidden;
+}
+
+.changes-panel > .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+}
+
+.changes-panel .icon-xs {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.changes-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+}
+
+.changes-top > p {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.75rem;
+  min-width: 0;
+}
+
+.changes-top > .btn {
+  margin-right: -0.5rem;
+  color: var(--muted-foreground);
+}
+
+.changes-branch {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  color: var(--foreground);
+}
+
+.changes-branch > code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes-files {
+  position: relative;
+  min-height: 0;
+  margin-inline: -0.5rem;
+  padding: 0.125rem 0.5rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  font-size: var(--text-sm);
+}
+
+.changes-files > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changes-state {
+  flex: none;
+  width: 1ch;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.changes-state:is([data-state="added"], [data-state="untracked"]) {
+  color: var(--success);
+}
+
+.changes-state:is([data-state="deleted"], [data-state="conflict"]) {
+  color: var(--destructive);
+}
+
+.changes-files .fold-line::after {
+  content: none;
+}
+
+.changes-files .fold-line > .change-count {
+  margin-left: auto;
+}
+
+.changes-files .fold-line > svg {
+  transition: rotate var(--dur) var(--ease-out);
+}
+
+.changes-files .fold[open] > .fold-line > svg:not(.spin) {
+  rotate: 90deg;
+}
+
+.changes-files .fold[open] > .fold-line:not(:last-child) > :is(b, code) {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.changes-panel .changes-files .fold > :not(summary) {
+  margin: 0.25rem 0 0.75rem;
+}
+
+.changes-files > .fold-note {
+  overflow-wrap: anywhere;
+}
+
+.changes-files > * + .fold-note {
+  margin-top: 0.5rem;
+}
+
+@media (max-width: 40rem) {
+  .dialog-backdrop:has(> .changes-panel) {
+    padding: 0;
+  }
+
+  .dialog.changes-panel {
+    --changes-start: 0px;
+    max-height: 100dvh;
+    padding: 1rem;
+    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  }
+}
+
+@media (pointer: coarse) {
+  .changes-files .fold-line {
+    min-height: 2.75rem;
+  }
+}

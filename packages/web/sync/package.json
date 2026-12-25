@@ -1,0 +1,14 @@
+{
+  "name": "@apex-hub/web-sync",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@apex-hub/protocol": "workspace:*"
+  }
+}

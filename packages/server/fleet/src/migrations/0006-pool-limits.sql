@@ -1,0 +1,2 @@
+ALTER TABLE pools ADD COLUMN max_cpus INTEGER CHECK (max_cpus IS NULL OR max_cpus BETWEEN 1 AND 1024);
+ALTER TABLE pools ADD COLUMN max_mem_gb INTEGER CHECK (max_mem_gb IS NULL OR max_mem_gb BETWEEN 1 AND 8192);

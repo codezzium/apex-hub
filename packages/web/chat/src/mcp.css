@@ -1,0 +1,124 @@
+.dialog.mcp {
+  --mcp-top: max(0rem, 50dvh - 16rem);
+  align-self: start;
+  max-height: calc(100dvh - 2rem - var(--mcp-top));
+  margin-top: var(--mcp-top);
+}
+
+.mcp .icon-xs {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.mcp .mcp-wait {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mcp-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 0;
+  outline: none;
+}
+
+.mcp-row + .mcp-row {
+  border-top: 1px solid var(--border);
+}
+
+.mcp-row:last-child {
+  padding-bottom: 0;
+}
+
+.mcp-row:focus-visible {
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.mcp-row > :not(.mcp-what, .mcp-acts) {
+  grid-column: 1 / -1;
+}
+
+.mcp-name {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.mcp .mcp-state {
+  font-size: 0.75rem;
+}
+
+.mcp .mcp-state:is([data-state="failed"], [data-state="needs-auth"]) {
+  color: var(--foreground);
+}
+
+.mcp-state > svg {
+  margin-inline-end: 0.375rem;
+  vertical-align: -0.125em;
+}
+
+.mcp-state[data-state="connected"] > svg {
+  color: var(--ok);
+}
+
+.mcp-state[data-state="failed"] > svg {
+  color: var(--destructive);
+}
+
+.mcp-state[data-state="needs-auth"] > svg {
+  color: var(--warn);
+}
+
+.mcp-acts {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.mcp .mcp-error {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.mcp-signin {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.mcp-page,
+.mcp-paste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mcp-host {
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.mcp-paste > .input {
+  flex: 1 1 12rem;
+  width: auto;
+}
+
+.mcp .btn[aria-disabled="true"] {
+  transition: opacity 200ms var(--ease-out-quint) 600ms;
+}

@@ -1,0 +1,8 @@
+services:
+  hub:
+    networks:
+      - shared-db-net
+
+networks:
+  shared-db-net:
+    external: true

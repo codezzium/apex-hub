@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": [
+    "types/css.d.ts",
+    "packages/protocol/src",
+    "packages/core/*/src",
+    "packages/web/*/src",
+    "apps/web/src",
+    "tools/fixture-module/src/manifest.ts",
+    "tools/fixture-module/src/web",
+    "tools/kit-gallery/src"
+  ],
+  "exclude": ["**/*.test.ts", "**/*.test.tsx", "**/node_modules"]
+}

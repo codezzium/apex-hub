@@ -1,0 +1,42 @@
+{
+  "name": "apex-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "workspaces": [
+    "apps/*",
+    "packages/protocol",
+    "packages/core/*",
+    "packages/server/*",
+    "packages/machine/*",
+    "packages/web/*",
+    "tools/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.server.json && tsc -p tsconfig.web.json && tsc -p tsconfig.json",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "test": "bun run test:server && bun run test:web",
+    "test:server": "bun test ./packages/protocol ./packages/core ./packages/server ./packages/machine ./apps/server ./apps/cli",
+    "test:web": "bun test --preload ./tools/test-dom/src/register.ts ./packages/web ./apps/web",
+    "check": "bun run typecheck && bun run lint && bun run test",
+    "build:web": "bun run --filter @apex-hub/web-app build",
+    "dev": "bun apps/cli/src/main.ts serve",
+    "dev:hub": "bun tools/dev-hub/src/main.ts",
+    "dev:kit": "bun run --filter @apex-hub/tool-kit-gallery dev",
+    "test:machine": "bun tools/test-sshd/src/run.ts",
+    "test:postgres": "bun tools/test-postgres/src/run.ts",
+    "gate": "bun tools/perf-gate/src/main.ts",
+    "gate:flicker": "bun tools/perf-gate/src/flicker.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  },
+  "overrides": {
+    "@types/node": "26.6.11"
+  },
+  "trustedDependencies": []
+}
