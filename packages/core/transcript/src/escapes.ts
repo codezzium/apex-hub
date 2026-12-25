@@ -13,3 +13,9 @@ const SEQUENCES = new RegExp(
 export function withoutEscapes(text: string): string {
   return text.includes(ESC) ? text.replaceAll(SEQUENCES, "") : text;
 }
+
+const LOGIN_ADVICE = /\s?·?\s?please run \/login\.?/i;
+
+export function withoutLoginAdvice(text: string): string {
+  return text.replace(LOGIN_ADVICE, "").trim();
+}

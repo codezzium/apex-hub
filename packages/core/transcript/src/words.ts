@@ -1,5 +1,6 @@
 import { FORM_TOOL, PLAN_TOOL, QUESTION_TOOL, type QuickQuestion } from "@apex-hub/protocol";
 import type { ClassifiedLine } from "./classify";
+import { withoutLoginAdvice } from "./escapes";
 import { informedIn, toolSummary } from "./present";
 import { questionsOf } from "./questions";
 
@@ -91,7 +92,7 @@ export function spokenIn(classified: ClassifiedLine): Spoken {
     const text: unknown = type === "text" ? Reflect.get(block, "text") : null;
     if (typeof text === "string" && text.trim() !== "") {
       content = true;
-      said = gistLine(text) || said;
+      said = (classified.signedOut ? withoutLoginAdvice(gistLine(text)) : gistLine(text)) || said;
     } else if (type === "image") {
       content = true;
     }

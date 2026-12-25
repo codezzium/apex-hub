@@ -17,7 +17,7 @@ main() {
   fi
   version=$(git rev-parse --short HEAD)
   image="apex-hub:$version"
-  git archive --format=tar HEAD | docker buildx build --load --quiet -t "$image" -f deploy/Dockerfile -
+  git archive --format=tar HEAD | docker buildx build --load --quiet --build-arg "APEX_HUB_BUILD=$version" -t "$image" -f deploy/Dockerfile -
 
   touch .env && chmod 600 .env
   before=$(sed -n 's/^APEX_HUB_IMAGE=//p' .env)

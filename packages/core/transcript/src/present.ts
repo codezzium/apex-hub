@@ -1,5 +1,5 @@
 import { FORM_TOOL, type SentFile, sentFilesOf } from "@apex-hub/protocol";
-import { withoutEscapes } from "./escapes";
+import { withoutEscapes, withoutLoginAdvice } from "./escapes";
 import { toolFile } from "./file-refs";
 import { IDEA_KIND } from "./idea";
 import { offersOf, type PermissionOffer, suggestedUpdates } from "./offers";
@@ -229,11 +229,9 @@ export function parsedOf(item: ItemLike): Json | null {
   return value;
 }
 
-const LOGIN_ADVICE = /\s*·?\s*please run \/login\.?/i;
-
 function signInText(json: Json, text: string): string | null {
   if (json.error === "authentication_failed") {
-    return text.replace(LOGIN_ADVICE, "").trim();
+    return withoutLoginAdvice(text);
   }
   const outcome = json.local_command_outcome;
   return isObject(outcome) && outcome.kind === "unavailable_headless" && text.startsWith("/login ")

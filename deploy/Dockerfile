@@ -22,6 +22,8 @@ ENV NODE_ENV=production \
 COPY --from=deps /app /app
 COPY --from=web /src/apps/web/dist /app/web
 RUN mkdir -p /data && chown bun:bun /data
+ARG APEX_HUB_BUILD=dev
+ENV APEX_HUB_BUILD=$APEX_HUB_BUILD
 USER bun
 VOLUME ["/data"]
 EXPOSE 8080

@@ -10,6 +10,13 @@ const assistant = (content: unknown, extra: object = {}) => ({
 });
 const words = (text: string) => ({ type: "text", text });
 
+test("a refused sign-in is told without the advice to type /login, which the hub answers itself", () => {
+  const said = (text: string, error: string | null) =>
+    spoken(assistant([words(text)], error === null ? {} : { error })).said;
+  expect(said("Not logged in · Please run /login", "authentication_failed")).toBe("Not logged in");
+  expect(said("Not logged in · Please run /login", null)).toBe("Not logged in · Please run /login");
+});
+
 describe("one line of a text", () => {
   test("is the first line that says something, without its marks", () => {
     const cases: [string, string][] = [
