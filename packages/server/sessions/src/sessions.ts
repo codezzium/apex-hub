@@ -97,6 +97,7 @@ export interface Sessions {
   placeOf(userId: string, sessionId: string): Place;
   get(userId: string, sessionId: string): Session;
   peek(sessionId: string): Session | null;
+  ids(): readonly string[];
   list(userId: string, archived: boolean): readonly Session[];
   send(
     userId: string,
@@ -141,6 +142,7 @@ export interface Sessions {
     before: number | undefined,
     limit: number,
   ): EventWindow | Promise<EventWindow>;
+  after(userId: string, sessionId: string, after: number, limit: number): Promise<EventWindow>;
   models(userId: string, sessionId: string): Promise<ModelCatalog>;
   folders(userId: string, grantId: string, path: string): Promise<FolderListing>;
   ofGrant(grantId: string): readonly Session[];
@@ -302,6 +304,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const setPinned = db.query<unknown, [number | null, number, string]>(
     "UPDATE sessions SET pinned_at = ?, pinned_in_folder = ? WHERE id = ?",
   );
+  const allIds = db.query<{ id: string }, []>("SELECT id FROM sessions ORDER BY updated_at DESC");
   const remove = db.query<unknown, [string]>("DELETE FROM sessions WHERE id = ?");
   const byGrant = db.query<Row, [string]>(`${select} WHERE s.grant_id = ? ORDER BY s.id`);
   const byOwner = db.query<Row, [string]>(`${select} WHERE s.user_id = ? ORDER BY s.id`);
@@ -649,6 +652,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
       const row = byId.get(sessionId);
       return row === null ? null : view(row);
     },
+    ids() {
+      return allIds.all().map(({ id }) => id);
+    },
     list(userId, archived) {
       return byUser.all(userId, archived ? 1 : 0).map(view);
     },
@@ -929,6 +935,10 @@ export function createSessions(deps: SessionsDeps): Sessions {
     window(userId, sessionId, before, limit) {
       own(userId, sessionId);
       return journal.window(sessionId, before === undefined ? { limit } : { before, limit });
+    },
+    async after(userId, sessionId, after, limit) {
+      own(userId, sessionId);
+      return { items: await journal.after(sessionId, after, limit), olderSeq: after < 1 ? null : after + 1 };
     },
   };
 }

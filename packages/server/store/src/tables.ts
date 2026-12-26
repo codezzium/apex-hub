@@ -1,4 +1,5 @@
 import type { Database } from "./database";
+import type { Row } from "./store";
 
 export const EVENTS_TABLE = "events";
 const EVENTS_KEY = ["session_id", "seq"];
@@ -21,8 +22,6 @@ export interface Table {
   readonly key: readonly string[];
 }
 
-export type Row = Record<string, string | number | null>;
-
 const TEMPORARY = "CREATE TEMP TABLE _changed (tbl TEXT NOT NULL, row_id INTEGER, gone TEXT) STRICT";
 
 export function quoted(name: string): string {
@@ -40,7 +39,7 @@ function typeOf(table: string, name: string, type: string): string {
 export function tablesOf(db: Database): Table[] {
   const names = db
     .prepare<{ name: string }, []>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
+      "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
     )
     .all();
   return names.map(({ name }) => {

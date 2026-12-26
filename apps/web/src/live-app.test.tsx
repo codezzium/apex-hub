@@ -641,6 +641,37 @@ describe("live app", () => {
     expect(composerOf(app).value).toBe("ikinci iş");
   });
 
+  test("messages written outside are asked for in the session's menu, and the answer is told in words", async () => {
+    history.replaceState(null, "", "#/s/a");
+    const app = await start();
+    await app.receive({ t: "ev", topic: "sidebar", kind: "list", data: [summary("a", { title: "Sepet" })] });
+    await app.receive({ t: "ev", topic: "s:a", kind: "window", data: { items: [], olderSeq: null } });
+    const pick = async () => {
+      await app.click(app.container.querySelector('.topbar-actions [aria-label="Diğer"]'));
+      await act(async () => Bun.sleep(20));
+      const entry = [...document.body.querySelectorAll('[role="menu"] [role^="menuitem"]')].find(
+        ({ textContent }) => textContent === "Dışarıda yazılanları al",
+      );
+      await app.click(entry ?? null);
+      await act(async () => Bun.sleep(20));
+    };
+    const told = async () => {
+      await act(async () => Bun.sleep(30));
+      return document.body.querySelector(".toast-root")?.textContent ?? "";
+    };
+    const nothing = { messages: 0, working: false, older: false, apart: 0 };
+    await pick();
+    const asked = await app.reply("sessions.takeOutside", { ...nothing, messages: 3 });
+    expect(asked.args).toEqual({ sessionId: "a" });
+    expect(await told()).toContain("3 mesaj eklendi.");
+    await pick();
+    await app.reply("sessions.takeOutside", { ...nothing, apart: 2 });
+    expect(await told()).toContain("Claude onları bilmiyor.");
+    await pick();
+    await app.fail("sessions.takeOutside", "conflict", { problem: "outside_busy" });
+    expect(await told()).toContain("Bitince yeniden dene.");
+  });
+
   test("a copy that takes long says so, and a second choice meanwhile makes no second copy", async () => {
     const app = await twoSessions();
     await choose(app, menuOfMessage(app, 1), "Buradan yeni oturum aç");

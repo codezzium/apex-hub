@@ -115,6 +115,95 @@
   font-size: 0.8125rem;
 }
 
+.side-hits {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.75rem 0 1rem;
+}
+
+.side-hits > h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0 0.5rem 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.side-hits-note {
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.side-hit {
+  display: grid;
+  gap: 0.125rem;
+  width: 100%;
+  padding: 0.5rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.side-hit:hover {
+  background: var(--sidebar-accent);
+}
+
+.side-hit:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.side-hit-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.side-hit-top > strong {
+  flex: 1;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-hit-top > time {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.side-hit-text {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.side-hit-text > b {
+  font-weight: 500;
+}
+
+.side-hit-text > mark {
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--warn) 30%, transparent);
+  color: var(--foreground);
+}
+
 .side-empty > p {
   margin: 0 0 0.625rem;
 }

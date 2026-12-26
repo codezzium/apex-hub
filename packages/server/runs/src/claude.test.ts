@@ -10,6 +10,7 @@ import {
   commandsOf,
   mergeLimits,
   readRule,
+  settingsOf,
   turnEndLimit,
   userLine,
 } from "./claude";
@@ -663,5 +664,37 @@ describe("limit at turn end", () => {
     });
     expect(mergeLimits(seen, { window: "seven_day", resetsAt: null })).toEqual(seen);
     expect(mergeLimits(null, seen)).toEqual(seen);
+  });
+});
+
+describe("the context Claude reports", () => {
+  const answered = (body: object) =>
+    settingsOf({ type: "control_response", response: { subtype: "success", response: body } })?.context;
+  const base = { totalTokens: 74_855, maxTokens: 400_000, percentage: 19, categories: [] };
+
+  test("the model and the memory files come along, bounded", () => {
+    const memoryFiles = [
+      { path: "/home/dev/.claude/CLAUDE.md", type: "User", tokens: 8838 },
+      { path: `/home/dev/${"deep/".repeat(80)}CLAUDE.md`, type: "Project", tokens: 12 },
+      { path: 7, tokens: 1 },
+      null,
+      ...Array.from({ length: 60 }, (_, n) => ({ path: `/srv/${n}.md`, tokens: n })),
+    ];
+    const context = answered({ ...base, model: "claude-opus-5-6", memoryFiles });
+    expect(context?.model).toBe("claude-opus-5-6");
+    expect(context?.memory?.length).toBe(20);
+    expect(context?.memory?.[0]).toEqual({ path: "/home/dev/.claude/CLAUDE.md", tokens: 8838 });
+    expect(context?.memory?.[1]?.path).toMatch(/^….{187}\/deep\/CLAUDE\.md$|^….+CLAUDE\.md$/);
+    expect(context?.memory?.[1]?.path.length).toBe(200);
+  });
+
+  test("an answer without them stays as short as before", () => {
+    expect(answered(base)).toEqual({ used: 74_855, max: 400_000, percent: 19, categories: [] });
+    expect(answered({ ...base, model: "no model at all", memoryFiles: "none" })).toEqual({
+      used: 74_855,
+      max: 400_000,
+      percent: 19,
+      categories: [],
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { FoundMessage, FoundMessages } from "@apex-hub/protocol";
 import { createI18n, LOCALES } from "@apex-hub/web-kit";
 import { settleKit } from "@apex-hub/web-kit/testing";
 import { act } from "react";
@@ -463,7 +464,7 @@ describe("the search", () => {
     const folds = { closed: new Set(["dev-box\u0000/home/dev/shop"]), opened: new Set<string>() };
     const side = show({ folds });
     expect(side.titles()).toEqual(["Deploy"]);
-    side.press("Ara");
+    side.press("Ara (Ctrl+K)");
     expect(document.activeElement).toBe(side.query());
     type(side.query(), "odeme SHOP");
     expect(side.titles()).toEqual(["Ödeme adımı"]);
@@ -476,9 +477,116 @@ describe("the search", () => {
     expect([side.query(), shut]).toEqual([null, [true, false]]);
   });
 
+  const hit = (seq: number, over: Partial<FoundMessage> = {}): FoundMessage => ({
+    sessionId: "a",
+    seq,
+    at: now - 5 * MINUTE,
+    role: "user",
+    title: "Eski ad",
+    spaceId: "sp1",
+    machine: "dev-box",
+    cwd: "/srv",
+    archived: false,
+    parts: [
+      { text: "…", hit: false },
+      { text: "Işığı", hit: true },
+      { text: " kapat", hit: false },
+    ],
+    ...over,
+  });
+  const LAG = 260;
+
+  test("looks in the messages too, a moment after the last letter, and opens what was found", async () => {
+    const asked: string[] = [];
+    const opened: number[] = [];
+    let answer: FoundMessages | Error = { hits: [], more: false, behind: true };
+    const finder = {
+      find: async (text: string) => {
+        asked.push(text);
+        if (answer instanceof Error) {
+          throw answer;
+        }
+        return answer;
+      },
+      onHit: ({ seq }: FoundMessage) => opened.push(seq),
+    };
+    const side = show({ finder });
+    const wait = () => act(() => Bun.sleep(LAG));
+    const texts = (): (string | null)[] =>
+      side.all(".side-hits h3, .side-hits-note").map(({ textContent }) => textContent);
+    side.press("Ara (Ctrl+K)");
+    type(side.query(), "ı");
+    await wait();
+    expect([asked, texts()]).toEqual([[], []]);
+    type(side.query(), "ışık");
+    type(side.query(), " ışık söndür ");
+    await wait();
+    expect(asked).toEqual(["ışık söndür"]);
+    expect(texts()).toEqual(["Mesajlarda", "Mesajlarda bulunamadı.", "Eski mesajlar hâlâ okunuyor."]);
+    answer = {
+      hits: [hit(7), hit(3, { sessionId: "zz", role: "claude" }), hit(2, { sessionId: "zy", title: "" })],
+      more: true,
+      behind: false,
+    };
+    type(side.query(), "ışık");
+    await wait();
+    expect(texts()).toEqual(["Mesajlarda3+"]);
+    expect(side.all(".side-hit").map(({ textContent }) => textContent)).toEqual([
+      "İndirim ışığı5 dkSen: …Işığı kapat",
+      "Eski ad5 dkClaude: …Işığı kapat",
+      "Adsız oturum5 dkSen: …Işığı kapat",
+    ]);
+    expect(side.all(".side-hit mark").map(({ textContent }) => textContent)).toEqual([
+      "Işığı",
+      "Işığı",
+      "Işığı",
+    ]);
+    act(() => side.all(".side-hit")[1]?.click());
+    expect(opened).toEqual([3]);
+    answer = new Error("away");
+    type(side.query(), "ışıklar");
+    expect(side.all(".side-hit")).toHaveLength(3);
+    await wait();
+    expect(texts()).toEqual(["Mesajlarda arama yapılamadı."]);
+    type(side.query(), "");
+    expect(texts()).toEqual([]);
+  });
+
+  test("an answer that comes late does not replace a newer one", async () => {
+    const answers = new Map<string, (found: FoundMessages) => void>();
+    const finder = {
+      find: (text: string) => new Promise<FoundMessages>((done) => answers.set(text, done)),
+      onHit: () => undefined,
+    };
+    const side = show({ finder });
+    side.press("Ara (Ctrl+K)");
+    for (const text of ["bir", "iki"]) {
+      type(side.query(), text);
+      await act(() => Bun.sleep(LAG));
+    }
+    await act(async () => answers.get("iki")?.({ hits: [hit(2)], more: false, behind: false }));
+    await act(async () => answers.get("bir")?.({ hits: [], more: false, behind: false }));
+    expect(side.all(".side-hit")).toHaveLength(1);
+  });
+
+  test("Ctrl+K opens it, also in a list that was closed, and picks what is written", () => {
+    const side = show({ searchAsked: 0 });
+    expect(side.query()).toBeNull();
+    side.draw({ searchAsked: 1 });
+    expect(document.activeElement).toBe(side.query());
+    type(side.query(), "deploy");
+    side.draw({ searchAsked: 2 });
+    const field = side.query();
+    expect([field?.value, field?.selectionStart, field?.selectionEnd]).toEqual(["deploy", 0, 6]);
+    side.draw({ searchAsked: 0 });
+    expect(side.query()?.value).toBe("deploy");
+    act(() => root?.unmount());
+    expect(show({ searchAsked: 3 }).query()?.value).toBe("");
+  });
+
   test("another space starts without one", () => {
     const side = show({ scope: "one" });
-    side.press("Ara");
+    side.press("Ara (Ctrl+K)");
     type(side.query(), "deploy");
     side.draw({ scope: "two" });
     expect([side.query(), side.titles().length]).toEqual([null, 4]);

@@ -1,0 +1,40 @@
+const HEAD = "/apex-record";
+const END = "/end";
+const MINUTE = 60;
+
+export const RECORD_BYTES = 12 * 1024 * 1024;
+
+export const RECORD_SCRIPT = `id=$1 most=$2 found=
+for f in "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl; do
+  [ -f "$f" ] || continue
+  if [ -z "$found" ] || [ "$f" -nt "$found" ]; then found=$f; fi
+done
+printf '${HEAD}\\n'
+if [ -n "$found" ]; then
+  now=$(date +%s)
+  at=$(stat -c %Y -- "$found" 2>/dev/null || echo "$now")
+  printf 'found %s\\n' "$((now - at))"
+  LC_ALL=C sed -n -e '/^{"parentUuid":[^,]*,"isSidechain":true/d' -e '/"attachment":{"type":"queued_command"/{p;d;}' -e 's/^\\({"parentUuid":[^,]*,"isSidechain":[a-z]*\\),"attachment":.*\\("uuid":"[0-9a-f-]*","timestamp":"[^"]*"\\).*$/\\1,"type":"attachment",\\2}/' -e '/^{"parentUuid":/p' -- "$found" | tail -c "$most"
+fi
+printf '\\n${END}\\n'
+exit 0
+`;
+
+export interface ClaudeRecord {
+  readonly quietMinutes: number;
+  readonly lines: readonly string[];
+}
+
+export function parseRecord(stdout: string): ClaudeRecord | "none" | null {
+  const start = stdout.indexOf(`${HEAD}\n`);
+  if (start === -1 || !stdout.endsWith(`\n${END}\n`)) {
+    return null;
+  }
+  const [first = "", ...rest] = stdout
+    .slice(start + HEAD.length + 1, stdout.length - END.length - 1)
+    .split("\n");
+  const seconds = /^found (\d+)$/.exec(first)?.[1];
+  return seconds === undefined
+    ? "none"
+    : { quietMinutes: Number(seconds) / MINUTE, lines: rest.filter((line) => line !== "") };
+}

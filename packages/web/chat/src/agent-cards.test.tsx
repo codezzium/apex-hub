@@ -116,9 +116,19 @@ interface Shown {
   readonly id?: string;
   readonly status?: ChatSession["status"];
   readonly onFollow?: (atBottom: boolean) => void;
+  readonly more?: Partial<Parameters<typeof ChatView>[0]>;
 }
 
-const view = ({ items, tasks = [], older = "none", onLoadOlder = quiet, id, status, onFollow }: Shown) => (
+const view = ({
+  items,
+  tasks = [],
+  older = "none",
+  onLoadOlder = quiet,
+  id,
+  status,
+  onFollow,
+  more,
+}: Shown) => (
   <ChatView
     i18n={i18n}
     session={session({
@@ -141,6 +151,7 @@ const view = ({ items, tasks = [], older = "none", onLoadOlder = quiet, id, stat
     onArchive={quiet}
     onDelete={quiet}
     onAccount={quiet}
+    {...more}
   />
 );
 
@@ -399,10 +410,10 @@ describe("the steps of an agent", () => {
   });
 });
 
-describe("a jump from the background tray", () => {
-  const talk = (count: number) => Array.from({ length: count }, (_, index) => words(`satır ${index}`));
-  const card = (container: HTMLElement) => container.querySelector<HTMLElement>(".ev-agent, .ev-task");
+const talk = (count: number) => Array.from({ length: count }, (_, index) => words(`satır ${index}`));
+const card = (container: HTMLElement) => container.querySelector<HTMLElement>(".ev-agent, .ev-task");
 
+describe("a jump from the background tray", () => {
   test("brings a card far above into view, opens it, marks it and stops following", () => {
     const items = [
       ...talk(20),
@@ -549,5 +560,73 @@ describe("a jump from the background tray", () => {
     } finally {
       said.mockRestore();
     }
+  });
+});
+
+describe("a found message", () => {
+  const found = (container: HTMLElement): string | null | undefined =>
+    container.querySelector("[data-found]")?.textContent;
+
+  test("is brought into sight and marked, in the part of the conversation it belongs to", () => {
+    const near = talk(4);
+    seq = 5000;
+    const items = talk(3);
+    const follows: boolean[] = [];
+    const base = { items, onFollow: (end: boolean) => follows.push(end) };
+    const container = render(base);
+    expect(follows.at(-1)).toBe(true);
+    let left = 0;
+    const past = { place: 1, newer: "more" as const, onLoadNewer: quiet, onLeavePast: () => (left += 1) };
+    const target = { seq: near[1]?.seq ?? 0 };
+    update({
+      ...base,
+      items: near,
+      status: "busy",
+      more: { ...past, target, outgoing: [{ opId: "o", text: "yeni", accepted: false }] },
+    });
+    expect(found(container)).toContain("satır 1");
+    expect(follows.at(-1)).toBe(false);
+    expect(container.querySelector(".log-thinking")).toBeNull();
+    expect(container.textContent).not.toContain("yeni");
+    const back = container.querySelector(".past-place button");
+    expect(back?.textContent).toBe("Son mesajlara dön");
+    click(back);
+    expect(left).toBe(1);
+    update({ ...base, more: { place: 2, target } });
+    expect(container.querySelector(".past-place")).toBeNull();
+    expect(follows.at(-1)).toBe(true);
+  });
+
+  test("that is no longer in the chat is said, and the nearest one is shown", () => {
+    const said = spyOn(toast, "info").mockImplementation(() => "toast");
+    try {
+      const items = talk(3);
+      const last = items.at(-1)?.seq ?? 0;
+      const container = render({ items });
+      update({ items, more: { target: { seq: last + 40 } } });
+      expect(said.mock.calls).toEqual([["Bu mesaj artık sohbette yok."]]);
+      expect(found(container)).toBe(container.querySelector(".chat-list > li:last-child")?.textContent);
+      update({ items: [...items, ...talk(1)], more: { target: { seq: last + 40 } } });
+      expect(said).toHaveBeenCalledTimes(2);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  test("a card of the background work is looked for among the newest messages, not in the past", () => {
+    const old = talk(4);
+    seq = 5000;
+    const tasks = [chatTask("t-a1")];
+    const items = [call("a1", "Agent"), started("t-a1", "a1"), ...talk(3)];
+    let left = 0;
+    const container = render({
+      items: old,
+      tasks,
+      more: { place: 1, newer: "more", onLeavePast: () => (left += 1) },
+    });
+    click(openTray(container)[0]);
+    expect(left).toBe(1);
+    update({ items, tasks, more: { place: 2 } });
+    expect(card(container)?.querySelector("details")?.open).toBe(true);
   });
 });

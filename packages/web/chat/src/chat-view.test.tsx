@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { type ItemLike, presentItems } from "@apex-hub/core-transcript";
+import { HubError } from "@apex-hub/protocol";
 import { createI18n, LOCALES, problemCatalog } from "@apex-hub/web-kit";
 import { PHONE, settleKit, widthOf } from "@apex-hub/web-kit/testing";
 import { act } from "react";
@@ -2173,13 +2174,20 @@ describe("ChatView with live data", () => {
     const part = (id: string, tokens: number, kind = "used") => ({ id, name: `the ${id}`, tokens, kind });
     const context = {
       percent: 42,
-      used: 84_000,
+      used: 84_001,
       max: 200_000,
+      model: "claude-opus-5-6",
       categories: [
         part("system_prompt", 4000),
+        part("system_tools_deferred", 19_431, "deferred"),
         part("messages", 80_000),
         part("new_thing", 1),
-        part("free_space", 116_000, "free"),
+        part("autocompact_buffer", 33_000, "buffer"),
+        part("free_space", 82_999, "free"),
+      ],
+      memory: [
+        { path: "/home/dev/.claude/CLAUDE.md", tokens: 1900 },
+        { path: "/home/dev/proje/docs/CLAUDE.md", tokens: 640 },
       ],
     };
     const limits = { text: "5 saat %76", title: "", level: "bad" as const, windows: [] };
@@ -2189,14 +2197,58 @@ describe("ChatView with live data", () => {
     act(() => root?.render(view({ session: session({ context, limits }) })));
     expect(container.querySelector(".cstatus")?.lastElementChild === ring).toBe(true);
     await settleKit(() => ring?.click());
-    expect(document.body.querySelector(".use-card strong")?.textContent).toBe(
-      "Bağlam %42 dolu: 84.000 / 200.000 token",
-    );
-    expect([...document.body.querySelectorAll(".use-card li")].map((row) => row.textContent)).toEqual([
-      "Mesajlar80.000",
-      "Claude'un talimatları4.000",
-      "the new_thing1",
+    const card = document.body.querySelector<HTMLElement>(".ctx-card");
+    const rowsOf = (table: Element | undefined): (string | null)[][] =>
+      [...(table?.querySelectorAll("tbody tr") ?? [])].map((row) =>
+        [...row.children].map((cell) => cell.textContent),
+      );
+    expect(card?.querySelector("p")?.textContent).toBe("Opus 5.684k / 200k token (%42)");
+    const [parts, files] = card?.querySelectorAll("table") ?? [];
+    expect(rowsOf(parts)).toEqual([
+      ["Sistem talimatı", "4k", "%2"],
+      ["Mesajlar", "80k", "%40"],
+      ["the new_thing", "1", "<%0,1"],
+      ["Boş alan", "83k", "%41,5"],
+      ["Özetleme payı", "33k", "%16,5"],
     ]);
+    expect(rowsOf(files)).toEqual([
+      ["~/.claude/CLAUDE.md", "1,9k"],
+      ["docs/CLAUDE.md", "640"],
+    ]);
+    expect(
+      [...(card?.querySelectorAll<HTMLElement>(".ctx-bar i") ?? [])].map(({ dataset }) => dataset.part),
+    ).toEqual(["system_prompt", "messages", "new_thing", "free_space", "autocompact_buffer"]);
+  });
+
+  test("the context card compacts the conversation like a typed /compact and says why it could not", async () => {
+    const sent: string[] = [];
+    let refuse = false;
+    const context = { percent: 42, used: 84_000, max: 200_000, categories: [] };
+    const { container } = render({
+      session: session({ context }),
+      onSend: async (text) => {
+        sent.push(text);
+        if (refuse) {
+          throw new HubError("machine_offline", "the machine cannot be reached");
+        }
+      },
+    });
+    const compact = async (): Promise<void> => {
+      await settleKit(() => container.querySelector<HTMLElement>(".cstatus-ctx")?.click());
+      await settleKit(() => document.body.querySelector<HTMLElement>(".ctx-card button")?.click());
+    };
+    await compact();
+    expect(sent).toEqual(["/compact"]);
+    expect(document.body.querySelector(".ctx-card")).toBeNull();
+    expect(container.querySelector(".cstatus-err")).toBeNull();
+    refuse = true;
+    await compact();
+    expect(sent).toEqual(["/compact", "/compact"]);
+    expect(container.querySelector(".cstatus-err")?.textContent).not.toBe("");
+    act(() => root?.render(view({ session: session({ context, compacting: true }) })));
+    await settleKit(() => container.querySelector<HTMLElement>(".cstatus-ctx")?.click());
+    expect(document.body.querySelector(".ctx-card")).not.toBeNull();
+    expect(document.body.querySelector(".ctx-card button")).toBeNull();
   });
 
   test("a slash opens our commands on top and Claude's below, filters as you type and picks with the keyboard", async () => {

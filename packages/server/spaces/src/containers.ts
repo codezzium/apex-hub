@@ -93,6 +93,8 @@ for a in $old; do [ "$a" = "$alias" ] || incus image delete "$a" </dev/null >/de
 printf 'apex\\n%s\\nbuilt\\n' "$alias"
 `;
 
+export const SAVE_FOR_BOOT = "timeout 20 incus admin sql global .sync </dev/null >/dev/null 2>&1 && sync";
+
 export const PROVISION_SCRIPT = `c=$1; image=$2; key=$3; size=$4; prof=$5
 command -v incus >/dev/null 2>&1 || exit 93
 if incus info "$c" </dev/null >/dev/null 2>&1; then exit 94; fi
@@ -120,6 +122,7 @@ done
 [ -n "$hk" ] || gone 98
 claude=yes
 incus exec "$c" -- test -x /home/${CONTAINER_USER}/.local/bin/claude </dev/null >/dev/null 2>&1 || claude=no
+${SAVE_FOR_BOOT}
 printf 'apex\\n%s\\n%s\\n%s\\n' "$ip" "$hk" "$claude"
 `;
 

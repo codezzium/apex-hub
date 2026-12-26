@@ -1,12 +1,11 @@
 import { SQL } from "bun";
 import { openDatabase } from "./database";
 import { applyMigrations, MigrationError, type MigrationSet } from "./migrate";
-import type { HubStore, Param } from "./store";
+import type { HubStore, Param, Row } from "./store";
 import {
   EVENTS_TABLE,
   lastOfEach,
   quoted,
-  type Row,
   sqlFor,
   type Table,
   type TableSql,
@@ -102,7 +101,10 @@ function* inParts(rows: readonly Row[], key: readonly string[]): Generator<strin
   let part: Row[] = [];
   let bytes = 0;
   for (const row of lastOfEach(rows, key)) {
-    const size = typeof row.payload === "string" ? row.payload.length : 200;
+    const size = Object.values(row).reduce<number>(
+      (sum, value) => sum + (typeof value === "string" ? value.length : 20),
+      0,
+    );
     if (part.length > 0 && (part.length >= PART_ROWS || bytes + size > PART_BYTES)) {
       yield JSON.stringify(part);
       part = [];
@@ -408,7 +410,7 @@ export async function openPostgres(options: PostgresOptions): Promise<HubStore> 
   const keys = new Map(tablesOf(db).map((table) => [table.name, table.key]));
 
   const storedListeners: ((lastSeqs: ReadonlyMap<string, number>) => void)[] = [];
-  const goneSessions: string[] = [];
+  let asked: Statement[] = [];
   let waiters: Waiter[] = [];
   let seen = changes.get()?.n ?? 0;
   let version = 0;
@@ -461,9 +463,8 @@ export async function openPostgres(options: PostgresOptions): Promise<HubStore> 
         statements.push({ text: texts.get(tbl)?.put ?? "", params: [part], puts: tbl });
       }
     }
-    for (const sessionId of goneSessions.splice(0)) {
-      statements.push({ text: `DELETE FROM ${at(EVENTS_TABLE)} WHERE session_id = $1`, params: [sessionId] });
-    }
+    statements.push(...asked);
+    asked = [];
     forget.run();
     seen = changes.get()?.n ?? 0;
     return { version, statements, stored };
@@ -528,7 +529,7 @@ export async function openPostgres(options: PostgresOptions): Promise<HubStore> 
 
   function notice(): void {
     const n = changes.get()?.n ?? 0;
-    if (n !== seen || goneSessions.length > 0) {
+    if (n !== seen || asked.length > 0) {
       seen = n;
       version += 1;
     }
@@ -594,8 +595,13 @@ export async function openPostgres(options: PostgresOptions): Promise<HubStore> 
           }
         }
       },
-      deleteEvents(sessionId) {
-        goneSessions.push(sessionId);
+      put({ table, key, text, rows }) {
+        for (const part of inParts(rows, key)) {
+          asked.push({ text, params: [part], puts: table });
+        }
+      },
+      run(text, params) {
+        asked.push({ text, params });
       },
       onEventsStored(fn) {
         storedListeners.push(fn);

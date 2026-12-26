@@ -33,6 +33,10 @@ if noted "user $user" && id "$user" >/dev/null 2>&1; then
   systemctl reset-failed "user@$uid.service" "user-runtime-dir@$uid.service" </dev/null >/dev/null 2>&1
 fi
 step packages
+if noted boot; then
+  rm -f "$boot"
+  systemctl daemon-reload </dev/null
+fi
 apt-mark unhold $held </dev/null >/dev/null 2>&1
 if noted "begin incus" && [ -s "$dir/packages" ]; then
   would() { apt-get -s -o APT::AutoRemove::SuggestsImportant=false "$@" </dev/null 2>/dev/null | sed -n 's/^Purg \([^ :]*\).*/\1/p' | sort -u; }

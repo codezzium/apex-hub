@@ -10,6 +10,7 @@
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
+    "@apex-hub/protocol": "workspace:*",
     "@apex-hub/web-kit": "workspace:*",
     "lucide-react": "1.89.0",
     "react": "19.3.1"

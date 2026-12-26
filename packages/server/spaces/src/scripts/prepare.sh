@@ -58,6 +58,7 @@ if ! command -v btrfs >/dev/null 2>&1; then
   track
 fi
 apt-mark hold $held </dev/null >/dev/null 2>&1 && note hold
+start_at_boot
 step storage
 incus admin waitready --timeout=120 </dev/null >/dev/null 2>&1 || stop 75 "the Incus service did not start"
 pool=$(incus profile device get default root pool </dev/null 2>/dev/null)

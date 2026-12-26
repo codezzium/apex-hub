@@ -3,6 +3,7 @@ export * from "./files";
 export * from "./folders";
 export * from "./quote";
 export * from "./read-file";
+export * from "./record";
 export * from "./runs";
 export * from "./vault";
 export * from "./version";

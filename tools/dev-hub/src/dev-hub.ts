@@ -120,9 +120,13 @@ export async function startDevHub(options: DevHubOptions): Promise<DevHub> {
   host.now = () => Date.now();
   hub.service(ACCOUNTS).setLoginTransport((grantId) => troubledSetupToken(troubles, grantId, devToken()));
   const disk = fakeDisk();
-  hub
-    .service(FLEET)
-    .setConnector((target) => troubledTransport(troubles, target, fakeMachine(target.user, disk)));
+  hub.service(FLEET).setConnector((target) =>
+    troubledTransport(
+      troubles,
+      target,
+      fakeMachine(target.user, disk, (id) => host.transcripts.get(id) ?? []),
+    ),
+  );
   await hub.start();
 
   const auth = hub.service(AUTH);

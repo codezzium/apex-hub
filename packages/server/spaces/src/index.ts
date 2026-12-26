@@ -83,8 +83,11 @@ export const spacesModule = defineServerModule({
     const everyMs = ctx.settings.hostCheckHours * HOUR_MS;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;
+    let started = false;
     const round = async (): Promise<void> => {
-      for (const machine of console.upkeepDue(everyMs)) {
+      const due = console.upkeepDue(started ? everyMs : 0);
+      started = true;
+      for (const machine of due) {
         if (stopped) {
           return;
         }

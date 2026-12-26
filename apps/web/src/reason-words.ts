@@ -76,6 +76,9 @@ const en: Words = {
   answer_first: ["Claude waits for your answer.", "Answer it first, then send the message."],
   claude_no_answer: ["Claude did not answer in time.", "Try again in a moment."],
   message_gone: ["This message is no longer in the session."],
+  outside_busy: ["Claude is working in this session now.", "Try again when it is done."],
+  record_unread: ["Claude's record on {machine} could not be read, so the hub cannot tell what is new."],
+  record_gone: ["Claude has no record of this conversation on {machine}."],
   rewind_busy: ["Claude is working now.", "Wait for the end of the turn, or interrupt it first."],
   rewind_off: [
     "This Claude started before the hub asked it to save files.",
@@ -930,6 +933,9 @@ const tr: Words = {
   answer_first: ["Claude senden cevap bekliyor.", "Önce onu cevapla, sonra mesajı gönder."],
   claude_no_answer: ["Claude zamanında cevap vermedi.", "Biraz sonra yeniden dene."],
   message_gone: ["Bu mesaj artık oturumda yok."],
+  outside_busy: ["Claude şu an bu oturumda çalışıyor.", "Bitince yeniden dene."],
+  record_unread: ["{machine} makinesindeki Claude kaydı okunamadı; yeni bir şey var mı bilinmiyor."],
+  record_gone: ["{machine} makinesinde bu konuşmanın Claude kaydı yok."],
   rewind_busy: ["Claude şu an çalışıyor.", "Turun bitmesini bekle ya da önce kes."],
   rewind_off: [
     "Bu Claude, hub dosyaları saklamasını istemeden önce başlamış.",

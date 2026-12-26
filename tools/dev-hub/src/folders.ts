@@ -105,7 +105,45 @@ function fakeFiles(): DiskOfFiles {
   return files;
 }
 
-export function fakeMachine(user: string, disk: FileMachine): Transport {
+function outsideAnswer(claudeId: string, known: readonly string[]): string {
+  const name = (kind: string): string => `0000${kind}-0000-4000-8000-${claudeId.slice(-12)}`;
+  const at = (minutesAgo: number): string => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const turns = [
+    ["a", "Sepetteki indirimi terminalden düzelttim, testleri çalıştırır mısın?", 9],
+    ["b", "Testler geçti. İndirim artık **toplamdan sonra** uygulanıyor.", 8],
+    ["c", "Güzel, bunu bir de kargo için yap.", 5],
+    ["d", "Kargo da aynı yolu izliyor; `src/cart/shipping.ts` değişti.", 4],
+  ] as const;
+  const lines: object[] = known.map((uuid, index) => ({
+    parentUuid: known[index - 1] ?? null,
+    isSidechain: false,
+    type: "attachment",
+    uuid,
+  }));
+  let parent = known.at(-1) ?? null;
+  for (const [kind, text, minutesAgo] of turns) {
+    const uuid = name(`000${kind}`);
+    const mine = kind === "a" || kind === "c";
+    lines.push({
+      parentUuid: parent,
+      isSidechain: false,
+      type: mine ? "user" : "assistant",
+      message: mine
+        ? { role: "user", content: text }
+        : { id: uuid, role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" },
+      uuid,
+      timestamp: at(minutesAgo),
+    });
+    parent = uuid;
+  }
+  return `/apex-record\nfound 240\n${lines.map((line) => JSON.stringify(line)).join("\n")}\n/end\n`;
+}
+
+export function fakeMachine(
+  user: string,
+  disk: FileMachine,
+  known: (claudeId: string) => readonly string[] = () => [],
+): Transport {
   const files = fakeFiles();
   return stubTransport({
     stream: async (command, handlers, options) =>
@@ -194,6 +232,10 @@ export function fakeMachine(user: string, disk: FileMachine): Transport {
       }
       if (command.includes("/apex-patch")) {
         return answer(patchAnswer(argumentsOf(command).at(-2) ?? ""));
+      }
+      if (command.includes("/apex-record")) {
+        const claudeId = argumentsOf(command).at(-2) ?? "";
+        return answer(outsideAnswer(claudeId, known(claudeId)));
       }
       if (command.includes("/apex-entries")) {
         return answer(entriesAnswer(argumentsOf(command).at(-1) ?? ""));

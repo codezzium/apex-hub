@@ -5,6 +5,7 @@ import {
   FileIdSchema,
   HubError,
   MANY_SESSIONS,
+  type OutsideTaken,
   PLAN_MODES,
   QuestionAnswersSchema,
   refuse,
@@ -24,6 +25,7 @@ import sessionsSql from "./migrations/0001-sessions.sql" with { type: "text" };
 import forksSql from "./migrations/0002-forks.sql" with { type: "text" };
 import pinnedSql from "./migrations/0003-pinned.sql" with { type: "text" };
 import inFolderSql from "./migrations/0004-pinned-in-folder.sql" with { type: "text" };
+import { createTakeIn } from "./outside";
 import { createSessions, hostBlock, SESSIONS } from "./sessions";
 
 export * from "./sessions";
@@ -87,6 +89,12 @@ export const sessionsModule = defineServerModule({
       createAsks({ runs, fleet, projections: ctx.services.use(PROJECTIONS) }),
       sessions.placeOf,
     );
+    const takeIn = createTakeIn({
+      runs,
+      fleet,
+      journal: ctx.services.use(JOURNAL),
+      projections: ctx.services.use(PROJECTIONS),
+    });
     const looking = new Set<string>();
     const lookAgain = (userId: string, grantId: string): void => {
       const grant = fleet.grant(grantId);
@@ -155,6 +163,29 @@ export const sessionsModule = defineServerModule({
       }),
       handler: ({ sessionId, ...from }, call) =>
         forks.next(call.principal.id, () => sessions.fork(call.principal.id, sessionId, from)),
+    });
+    ctx.ops.register("takeOutside", {
+      realm: "user",
+      mutation: true,
+      input: Ref,
+      handler: ({ sessionId }, { principal }) =>
+        forks.next(principal.id, async (): Promise<OutsideTaken> => {
+          const place = sessions.placeOf(principal.id, sessionId);
+          if (!runs.claudeKnows(sessionId)) {
+            return { messages: 0, working: false, older: false, apart: 0 };
+          }
+          const { claudeSessionId } = sessions.get(principal.id, sessionId);
+          const taken = await takeIn(place, claudeSessionId);
+          if (taken.messages > 0) {
+            void ctx.hooks.emit("sessionState", { sessionId });
+            void ctx.hooks.emit("sessionChanged", {
+              sessionId,
+              userId: principal.id,
+              change: "updated",
+            });
+          }
+          return taken;
+        }),
     });
     ctx.ops.register("list", {
       realm: "user",
@@ -343,17 +374,26 @@ export const sessionsModule = defineServerModule({
     });
     ctx.ops.register("window", {
       realm: "user",
-      input: z.strictObject({
-        sessionId: Id,
-        before: z.number().int().min(1).optional(),
-        limit: z.number().int().min(1).max(500).default(150),
-      }),
+      input: z
+        .strictObject({
+          sessionId: Id,
+          before: z.number().int().min(1).optional(),
+          after: z.number().int().min(0).optional(),
+          limit: z.number().int().min(1).max(500).default(150),
+        })
+        .refine(
+          (args) => args.before === undefined || args.after === undefined,
+          "a window goes back from one point or on from one, not both",
+        ),
       handler: async (args, call) => {
         const person = call.principal.id;
         if (!budget.spend(person, WINDOW_COST)) {
           throw refuse("history_busy");
         }
-        const reading = sessions.window(person, args.sessionId, args.before, args.limit);
+        const reading =
+          args.after === undefined
+            ? sessions.window(person, args.sessionId, args.before, args.limit)
+            : sessions.after(person, args.sessionId, args.after, args.limit);
         if (!budget.spend(person, READ_AHEAD_COST)) {
           await Promise.resolve(reading).catch(() => undefined);
           throw refuse("history_busy");

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { INCUS_MANAGER } from "@apex-hub/protocol";
+import { SAVE_FOR_BOOT } from "./containers";
 import { exitReason } from "./failures";
 import {
   checkResult,
@@ -182,6 +183,14 @@ describe("host scripts", () => {
     expect(undo).toContain("containers still live here");
     expect(undo).toContain("APT::AutoRemove::SuggestsImportant=false");
     expect(undo).toContain("systemctl reset-failed 'incus*'");
+    for (const script of [prepare, update]) {
+      expect(script).toMatch(/ && note hold\nstart_at_boot\n/);
+      expect(script).toContain(
+        '[ -L "$boot" ] || { note boot; systemctl add-wants multi-user.target incus.service',
+      );
+    }
+    expect(undo).not.toContain("\nstart_at_boot\n");
+    expect(undo).toContain('if noted boot; then\n  rm -f "$boot"');
     for (const [task, script] of Object.entries(ROOT_SCRIPTS)) {
       expect(script).toStartWith(`task=${task}\nmode=$1; hub=$2; shift 2\n`);
       expect(script).toContain("LC_ALL=C");
@@ -355,6 +364,41 @@ describe("parseUpkeep", () => {
       "6.8.0-50-generic",
     );
     expect(waitingKernel("6.8.12-4-pve", ["6.8.12-10-pve"])).toBe("6.8.12-10-pve");
+  });
+});
+
+const UPKEEP_FAKES = `timeout() { shift; "$@"; }
+sync() { echo flush >&2; }
+incus() { return "$FAKE_SYNC"; }
+id() { echo "$FAKE_GROUPS"; }
+curl() { :; }
+apt-config() { :; }
+apt-mark() { :; }
+apt-cache() { :; }
+dpkg-query() { return 1; }
+systemctl() { :; }
+`;
+
+describe.skipIf(Bun.which("sh") === null)("the check of a machine with containers", () => {
+  const checked = (groups: string, syncCode = 0) => {
+    const run = Bun.spawnSync(["sh", "-c", `${UPKEEP_FAKES}${UPKEEP_SCRIPT}`, "sh", HUB], {
+      env: { ...process.env, FAKE_GROUPS: groups, FAKE_SYNC: String(syncCode) },
+    });
+    return {
+      code: run.exitCode,
+      read: parseUpkeep(run.stdout.toString(), 5) !== null,
+      saved: run.stderr.toString().includes("flush"),
+    };
+  };
+
+  test("has Incus write down which containers run, so that they come back after a power cut", () => {
+    expect(UPKEEP_SCRIPT).toContain(SAVE_FOR_BOOT);
+    expect(checked(`${INCUS_MANAGER} incus-admin`)).toEqual({ code: 0, read: true, saved: true });
+  });
+
+  test("still reads the machine when Incus does not answer, and leaves Incus alone for anyone else", () => {
+    expect(checked(`${INCUS_MANAGER} incus-admin`, 1)).toEqual({ code: 0, read: true, saved: false });
+    expect(checked("ops sudo incus")).toEqual({ code: 0, read: true, saved: false });
   });
 });
 

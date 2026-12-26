@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -1745,6 +1745,48 @@ describe("spaces and the super-admin console", () => {
       " 'keep' 'keep'",
     );
     expect(incus.instances.size).toBe(1);
+  });
+
+  test("soon after the hub starts it looks at every machine with containers, also one it just looked at, and has Incus get ready for a power cut", async () => {
+    const real = globalThis.setTimeout;
+    const planned: { readonly ms: number; readonly run: () => void }[] = [];
+    const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms = 0) => {
+      if (ms < 180_000) {
+        return real(run, ms);
+      }
+      planned.push({ ms, run });
+      return real(() => undefined, 0);
+    }) as typeof setTimeout);
+    try {
+      const { hub, boss, commands } = await setup();
+      const ops = await team(hub, boss, "Ops");
+      const box = await pinnedMachine(hub, boss, ops.id, "box");
+      await grant(hub, boss, { machineId: box.id, userId: boss, osUser: "ops" });
+      await grant(hub, boss, { machineId: box.id, userId: boss, osUser: "apex-incus" });
+      await hub.service(SPACE_CONSOLE).checkUpkeep(box.id);
+      const looks = () =>
+        commands
+          .filter((command) => command.includes("incus admin sql global .sync"))
+          .map((command) => command.split(" ")[0]);
+      const hourly = () => planned.filter((timer) => timer.ms === 3_600_000);
+      const roundOf = async (timer: (typeof planned)[number] | undefined) => {
+        const before = hourly();
+        timer?.run();
+        const next = () => hourly().find((later) => !before.includes(later));
+        await until(async () => next() !== undefined, "the round to end");
+        return next();
+      };
+      const first = planned.filter((timer) => timer.ms === 180_000);
+      expect(first).toHaveLength(1);
+      expect(looks()).toEqual(["apex-incus"]);
+      await Bun.sleep(5);
+      const second = await roundOf(first[0]);
+      expect(looks()).toEqual(["apex-incus", "apex-incus"]);
+      await roundOf(second);
+      expect(looks()).toEqual(["apex-incus", "apex-incus"]);
+    } finally {
+      timers.mockRestore();
+    }
   });
 
   test("the hub reads its own machine's upkeep only while it is marked, and shows nothing old afterwards", async () => {

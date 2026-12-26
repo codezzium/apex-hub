@@ -421,10 +421,18 @@ export class FakeClaude {
         totalTokens: used,
         maxTokens: 200_000,
         percentage: Math.round((used / 200_000) * 100),
+        model: resolveModel(this.model),
         categories: [
           { id: "system_prompt", name: "System prompt", tokens: 3000, kind: "used" },
-          { id: "messages", name: "Messages", tokens: used - 3000, kind: "used" },
-          { id: "free_space", name: "Free space", tokens: 200_000 - used, kind: "free" },
+          { id: "mcp_tools_deferred", name: "MCP tools (deferred)", tokens: 9000, kind: "deferred" },
+          { id: "memory_files", name: "Memory files", tokens: 2500, kind: "used" },
+          { id: "messages", name: "Messages", tokens: used - 5500, kind: "used" },
+          { id: "autocompact_buffer", name: "Autocompact buffer", tokens: 33_000, kind: "buffer" },
+          { id: "free_space", name: "Free space", tokens: 167_000 - used, kind: "free" },
+        ],
+        memoryFiles: [
+          { path: "/home/dev/.claude/CLAUDE.md", type: "User", tokens: 1900 },
+          { path: "/home/dev/app/CLAUDE.md", type: "Project", tokens: 600 },
         ],
       });
     } else if (request.subtype === "initialize") {

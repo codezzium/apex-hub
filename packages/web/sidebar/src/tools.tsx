@@ -1,3 +1,4 @@
+import type { FoundMessage, FoundMessages } from "@apex-hub/protocol";
 import { type I18n, MenuAt, type MenuItem, type MenuSection } from "@apex-hub/web-kit";
 import {
   Archive,
@@ -13,8 +14,9 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import type { SidebarSession } from "./rows";
+import { relativeTime } from "./sidebar";
 import { DEFAULT_VIEW, hides, isDefault, LAYOUTS, type ListView, type SidebarGroup, SORTS } from "./view";
 
 export { orderAfter, watchGestures } from "./gestures";
@@ -302,5 +304,93 @@ export function SideMenu({
       }
       onClose={onClose}
     />
+  );
+}
+
+const FIND_AFTER_MS = 220;
+const FIND_CHARS = 2;
+const QUERY_CHARS = 200;
+
+export interface MessageFinder {
+  readonly find: (text: string) => Promise<FoundMessages>;
+  readonly onHit: (hit: FoundMessage) => void;
+}
+
+function Pieces({ parts }: Pick<FoundMessage, "parts">) {
+  let at = 0;
+  return parts.map(({ text, hit }) => {
+    const key = at;
+    at += text.length + 1;
+    return hit ? <mark key={key}>{text}</mark> : <span key={key}>{text}</span>;
+  });
+}
+
+export function MessageHits({
+  i18n,
+  query,
+  now,
+  names,
+  finder,
+}: {
+  readonly i18n: I18n;
+  readonly query: string;
+  readonly now: number;
+  readonly names: ReadonlyMap<string, string>;
+  readonly finder: MessageFinder;
+}) {
+  const [found, setFound] = useState<FoundMessages | "failed" | null>(null);
+  const text = query.trim().slice(0, QUERY_CHARS);
+  const wanted = text.replace(/\s+/g, "").length >= FIND_CHARS;
+  const { find } = finder;
+  useEffect(() => {
+    if (!wanted) {
+      setFound(null);
+      return undefined;
+    }
+    let current = true;
+    const timer = setTimeout(() => {
+      find(text).then(
+        (next) => (current ? setFound(next) : undefined),
+        () => (current ? setFound("failed") : undefined),
+      );
+    }, FIND_AFTER_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [text, wanted, find]);
+  if (!wanted || found === null) {
+    return null;
+  }
+  const { t } = i18n;
+  if (found === "failed") {
+    return <p className="side-hits-note">{t("sidebar.hits.failed")}</p>;
+  }
+  const { hits, more, behind } = found;
+  return (
+    <section className="side-hits">
+      <h3 aria-live="polite">
+        {t("sidebar.hits")}
+        {hits.length === 0 ? null : <span>{`${hits.length}${more ? "+" : ""}`}</span>}
+      </h3>
+      {hits.length === 0 ? <p className="side-hits-note">{t("sidebar.hits.none")}</p> : null}
+      {hits.map((hit) => (
+        <button
+          key={`${hit.sessionId}.${hit.seq}`}
+          type="button"
+          className="side-hit"
+          onClick={() => finder.onHit(hit)}
+        >
+          <span className="side-hit-top">
+            <strong>{names.get(hit.sessionId) ?? (hit.title || t("sidebar.hits.untitled"))}</strong>
+            <time dateTime={new Date(hit.at).toISOString()}>{relativeTime(i18n, now, hit.at)}</time>
+          </span>
+          <span className="side-hit-text">
+            <b>{t(`sidebar.hits.${hit.role}`)}</b> <Pieces parts={hit.parts} />
+          </span>
+        </button>
+      ))}
+      {behind ? <p className="side-hits-note">{t("sidebar.hits.behind")}</p> : null}
+    </section>
   );
 }

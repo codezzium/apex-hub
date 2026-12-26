@@ -1049,6 +1049,16 @@ export function noticeLabel(
       { name: typeof name === "string" && name !== "" ? name : "?" },
     );
   }
+  if (subtype === "outside") {
+    const [n, from, to] = [field(data, "messages"), field(data, "from"), field(data, "to")];
+    const count = typeof n === "number" ? n : 0;
+    const said = i18n.t(count === 1 ? "chat.notice.outside.one" : "chat.notice.outside.other", { n: count });
+    if (typeof from !== "number" || typeof to !== "number") {
+      return said;
+    }
+    const [first, last] = [formatMoment(i18n, from), formatMoment(i18n, to)];
+    return `${said} · ${first === last ? first : `${first} – ${last}`}`;
+  }
   if (subtype === "forked") {
     const title = field(data, "title");
     const from =

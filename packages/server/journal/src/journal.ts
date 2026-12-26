@@ -60,6 +60,11 @@ export interface Journal {
     afterSeq: number,
     limit: number,
   ): readonly EventRow[] | Promise<readonly EventRow[]>;
+  texts(
+    sessionId: string,
+    afterSeq: number,
+    limit: number,
+  ): readonly EventRow[] | Promise<readonly EventRow[]>;
   keep(rows: (table: (name: string) => string) => string): Promise<void>;
   head(sessionId: string): number;
   seqOf(sessionId: string, opId: string): number | null;
@@ -70,6 +75,7 @@ export interface Journal {
 export interface LocalJournal extends Journal {
   window(sessionId: string, options: WindowOptions): EventWindow;
   after(sessionId: string, afterSeq: number, limit: number): readonly EventRow[];
+  texts(sessionId: string, afterSeq: number, limit: number): readonly EventRow[];
 }
 
 export const JOURNAL: ServiceKey<Journal> = serviceKey<Journal>("journal", "api");
@@ -88,6 +94,8 @@ export interface RawRow {
 }
 
 export const COLUMNS = "seq, ts, run_id, stream, kind, subtype, lane, visible, op_id, payload";
+
+export const SPOKEN = "visible = 1 AND lane = 'main' AND kind IN ('user_input', 'assistant')";
 
 export const toRow = (raw: RawRow): EventRow => ({
   seq: raw.seq,
@@ -171,6 +179,12 @@ export function createJournal(
   const sizesAfter = db.query<Sized, [string, number, number]>(
     "SELECT seq, octet_length(payload) AS bytes FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?",
   );
+  const textSizes = db.query<Sized, [string, number, number]>(
+    `SELECT seq, octet_length(payload) AS bytes FROM events WHERE session_id = ? AND seq > ? AND ${SPOKEN} ORDER BY seq LIMIT ?`,
+  );
+  const textsAfter = db.query<RawRow, [string, number, number]>(
+    `SELECT ${COLUMNS} FROM events WHERE session_id = ? AND seq > ? AND ${SPOKEN} ORDER BY seq LIMIT ?`,
+  );
   const remove = db.query<unknown, [string]>("DELETE FROM events WHERE session_id = ?");
 
   const seqOf = (sessionId: string, opId: string): number | null =>
@@ -253,6 +267,11 @@ export function createJournal(
       const rows = Math.max(1, Math.min(MAX_WINDOW, limit));
       const count = fitting(sizesAfter.all(sessionId, afterSeq, rows)).length;
       return count === 0 ? [] : afterQuery.all(sessionId, afterSeq, count).map(toRow);
+    },
+    texts(sessionId, afterSeq, limit) {
+      const rows = Math.max(1, Math.min(MAX_WINDOW, limit));
+      const count = fitting(textSizes.all(sessionId, afterSeq, rows)).length;
+      return count === 0 ? [] : textsAfter.all(sessionId, afterSeq, count).map(toRow);
     },
     deleteSession(sessionId) {
       remove.run(sessionId);

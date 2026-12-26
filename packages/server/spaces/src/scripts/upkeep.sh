@@ -30,4 +30,5 @@ if [ -n "$have" ]; then
   printf 'newest=%s\n' "$newest"
   v=no; [ -n "$newest" ] && dpkg --compare-versions "$newest" gt "$have" 2>/dev/null && v=yes; printf 'newer=%s\n' $v
 fi
+case " $(id -nG) " in *" incus-admin "*) timeout 20 incus admin sql global .sync </dev/null >/dev/null 2>&1 && sync ;; esac
 printf 'end=1\n'

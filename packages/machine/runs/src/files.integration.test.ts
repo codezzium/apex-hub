@@ -3,8 +3,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import {
   FILE_EXIT,
+  parseRecord,
   parseRemovedFiles,
   parseSavedFile,
+  RECORD_BYTES,
+  RECORD_SCRIPT,
+  remoteCommand,
   removeFilesCommand,
   saveFileCommand,
   storedName,
@@ -193,6 +197,43 @@ describe.skipIf(env === null)("saving files over a real sshd", () => {
       expect(tries.map((one) => one.exit.code)).toEqual([0, 0, 0]);
       expect(new Set(tries.map((one) => one.path)).size).toBe(1);
       expect(await sh(`ls -A '${cwd}/.tmp/apex-hub/${SESSION}'`)).toBe("0a1b2c3d-a.bin");
+    },
+    LONG,
+  );
+
+  test(
+    "the newest part of a long record of Claude comes over whole",
+    async () => {
+      const id = "0f0e0d0c-1111-4222-8333-444455556666";
+      const folder = `${base}/claude ğ/projects/-home-dev`;
+      await sh(`mkdir -p '${folder}'`);
+      const text = "ğ".repeat(2000);
+      const lines = Array.from(
+        { length: 4000 },
+        (_, index) =>
+          `{"parentUuid":null,"isSidechain":false,"type":"user","n":${index + 1},"text":"${text}"}\n{"type":"data-flow-records","n":${index + 1}}\n`,
+      ).join("");
+      const writing = await connection.stream(`cat > '${folder}/${id}.jsonl'`, {});
+      const data = Buffer.from(lines);
+      for (let at = 0; at < data.length; at += 64 * 1024) {
+        await writing.write(data.subarray(at, at + 64 * 1024));
+      }
+      writing.end();
+      expect((await writing.done).code).toBe(0);
+      const command = remoteCommand(RECORD_SCRIPT, [id, String(RECORD_BYTES)]);
+      const { stdout } = await connection.exec(`export CLAUDE_CONFIG_DIR='${base}/claude ğ'; ${command}`, {
+        timeoutMs: LONG,
+        maxOutputBytes: RECORD_BYTES + 64 * 1024,
+      });
+      const record = parseRecord(stdout);
+      if (record === null || record === "none") {
+        throw new Error(`no record: ${stdout.slice(0, 200)}`);
+      }
+      const numbers = record.lines.slice(1).map((line) => JSON.parse(line).n);
+      expect(numbers.at(-1)).toBe(4000);
+      expect(numbers.length).toBeGreaterThan(2900);
+      expect(numbers).toEqual(numbers.map((_n, index) => 4000 - numbers.length + 1 + index));
+      expect(Buffer.byteLength(stdout)).toBeLessThan(RECORD_BYTES + 100);
     },
     LONG,
   );

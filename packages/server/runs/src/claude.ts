@@ -133,6 +133,22 @@ function modelsOf(raw: unknown): ModelChoice[] | undefined {
   return models;
 }
 
+const MEMORY_FILES = 20;
+const MEMORY_PATH_CHARS = 200;
+
+function memoryOf(raw: unknown): NonNullable<ContextUsage["memory"]> {
+  return (Array.isArray(raw) ? raw.slice(0, 100) : [])
+    .flatMap((item) => {
+      const entry = objectOf(item);
+      const path: unknown = entry === null ? null : Reflect.get(entry, "path");
+      const tokens: unknown = entry === null ? null : Reflect.get(entry, "tokens");
+      return typeof path === "string" && typeof tokens === "number"
+        ? [{ path: path.length > MEMORY_PATH_CHARS ? `…${path.slice(1 - MEMORY_PATH_CHARS)}` : path, tokens }]
+        : [];
+    })
+    .slice(0, MEMORY_FILES);
+}
+
 function contextOf(body: object): ContextUsage | undefined {
   const used: unknown = Reflect.get(body, "totalTokens");
   const max: unknown = Reflect.get(body, "maxTokens");
@@ -157,11 +173,15 @@ function contextOf(body: object): ContextUsage | undefined {
     }
   }
   const percent: unknown = Reflect.get(body, "percentage");
+  const model: unknown = Reflect.get(body, "model");
+  const memory = memoryOf(Reflect.get(body, "memoryFiles"));
   return {
     used,
     max,
     percent: typeof percent === "number" ? percent : Math.round((used / max) * 100),
     categories: categories.slice(0, 20),
+    ...(typeof model === "string" && MODEL_PATTERN.test(model) ? { model } : {}),
+    ...(memory.length === 0 ? {} : { memory }),
   };
 }
 

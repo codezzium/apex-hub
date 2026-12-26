@@ -1044,7 +1044,7 @@ const messageScenarios = (): readonly Scenario[] => [
     name: "message: open the context card",
     setup: askScene("say hello"),
     act: `document.querySelector('.cstatus-ctx').click()`,
-    expect: `document.querySelectorAll('.use-card li').length === 2 && ${fits}`,
+    expect: `document.querySelectorAll('.ctx-card tbody tr').length === 7 && ${fits}`,
   },
   {
     name: "message: the prompt above comes with a scroll",
@@ -1120,6 +1120,32 @@ const toldScenarios = (): readonly Scenario[] => [
         JSON.stringify(ASKS),
       ),
     ],
+  },
+];
+const outsideHere = `[...document.querySelectorAll('.log .ev-notice')].some((row) => row.textContent.includes("Hub'ın dışında yazıldı: 4 mesaj"))`;
+const outsideScenarios = (): readonly Scenario[] => [
+  {
+    name: "outside: get what was written outside",
+    setup: [...openAsks, settleCard, readyAgain, closeSide, openSessionMenu],
+    act: menuEntry("Dışarıda yazılanları al"),
+    settleMs: 2500,
+    expect: `${outsideHere} && ${fits}`,
+    after: [say("'say back again'"), send, readyAgain],
+  },
+  {
+    name: "outside: nothing new",
+    setup: [
+      ...openAsks,
+      closeSide,
+      openSessionMenu,
+      menuEntry("Dışarıda yazılanları al"),
+      until(`document.querySelector('.toast-root') !== null`, "the answer"),
+      `new Promise((done) => setTimeout(done, 6000))`,
+      openSessionMenu,
+    ],
+    act: menuEntry("Dışarıda yazılanları al"),
+    settleMs: 1500,
+    expect: `(document.querySelector('.toast-root')?.textContent ?? '').includes('yeni bir şey yok') && ${fits}`,
   },
 ];
 const ideaShown = until(`document.querySelector('.idea-take') !== null`, "the suggestion");
@@ -1295,6 +1321,10 @@ const SPARE = "Long history";
 const spareRow = `[...document.querySelectorAll('.srow')].find((entry) => entry.querySelector('.srow-t')?.textContent === ${JSON.stringify(SPARE)})`;
 const rightClick = (element: string) =>
   `(() => { const at = ${element}; const box = at.getBoundingClientRect(); at.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 60, clientY: box.top + 12 })); })()`;
+const hitsCame = until("document.querySelector('.side-hit') !== null", "hits in messages");
+const openHit = (text: string) =>
+  `[...document.querySelectorAll('.side-hit')].find((hit) => hit.querySelector('.side-hit-text').textContent.endsWith(': ${text}') && !hit.textContent.includes('echo')).click()`;
+const foundInSight = `(() => { const box = document.querySelector('.log').getBoundingClientRect(); const row = document.querySelector('.ev[data-found]')?.getBoundingClientRect(); return row !== undefined && row.top >= box.top && row.bottom <= box.bottom; })()`;
 const rowMenu = (name: string) =>
   rightClick(
     `[...document.querySelectorAll('.srow-a')].find((entry) => entry.querySelector('.srow-t').textContent === ${JSON.stringify(name)})`,
@@ -1319,7 +1349,11 @@ const dragToTop = `(async () => {
 const spareIsBack = until(`${spareRow} !== undefined`, "the row");
 const barHeight = `document.querySelector('.stools').offsetHeight`;
 const sideScenarios = (phone: boolean): readonly Scenario[] => {
-  const list = [rail("Dev"), ...(phone ? [] : [row("Try the dev hub")]), `window.__stools = ${barHeight}`];
+  const list = [
+    rail("Dev"),
+    ...(phone ? [] : [row("Try the dev hub"), side]),
+    `window.__stools = ${barHeight}`,
+  ];
   return [
     {
       name: "side bar: open the search",
@@ -1331,7 +1365,42 @@ const sideScenarios = (phone: boolean): readonly Scenario[] => {
       name: "side bar: type a search",
       setup: [...list, openSearch],
       act: fill(".side-query", "dosya yok"),
-      expect: `document.querySelector('.side-empty button') !== null`,
+      expect: `document.querySelector('.side-empty') !== null && document.querySelector('.side-hits-note') !== null`,
+    },
+    {
+      name: "side bar: hits in messages while typing on",
+      setup: [...list, openSearch, fill(".side-query", "message 1"), hitsCame],
+      act: fill(".side-query", "message 12"),
+      settleMs: 1500,
+      expect: `document.querySelectorAll('.side-hit').length === 22`,
+    },
+    {
+      name: "side bar: open a distant message",
+      setup: [...list, openSearch, fill(".side-query", "message 7"), hitsCame],
+      act: openHit("message 7"),
+      settleMs: 1500,
+      expect: `document.querySelector('.past-place') !== null && ${foundInSight}`,
+    },
+    {
+      name: "side bar: open a message near the end",
+      setup: [...list, openSearch, fill(".side-query", "message 200"), hitsCame],
+      act: openHit("message 200"),
+      settleMs: 1500,
+      expect: `document.querySelector('.past-place') === null && ${foundInSight}`,
+    },
+    {
+      name: "side bar: back to the latest messages",
+      setup: [
+        ...list,
+        openSearch,
+        fill(".side-query", "message 7"),
+        hitsCame,
+        openHit("message 7"),
+        until("document.querySelector('.past-place') !== null", "the way back"),
+      ],
+      act: `document.querySelector('.past-place button').click()`,
+      settleMs: 1500,
+      expect: `document.querySelector('.past-place') === null && (() => { const log = document.querySelector(".log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 2; })()`,
     },
     {
       name: "side bar: find one",
@@ -1580,6 +1649,7 @@ const everyWidth = (phone: boolean): readonly Scenario[] =>
     pathScenarios,
     messageScenarios,
     toldScenarios,
+    outsideScenarios,
     changeScenarios,
     lineScenarios,
     ideaScenarios,

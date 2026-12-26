@@ -74,7 +74,7 @@ export const HOST_STRINGS = {
     "admin.host.step.source":
       "Add the Incus package source (Zabbly, monthly channel), after checking its key",
     "admin.host.step.incus":
-      "Install Incus for containers (incus-base) and btrfs-progs, and pin Incus so that only you update it",
+      "Install Incus for containers (incus-base) and btrfs-progs, start it with the machine, and pin it so that only you update it",
     "admin.host.step.storage": "Make a btrfs room for containers in a file of the size below",
     "admin.host.step.user": "Make the user apex-incus with the hub's key; only it runs Incus",
     "admin.host.step.docker":
@@ -195,7 +195,7 @@ export const HOST_STRINGS = {
     "admin.host.plan": "Sırayla ne yapacak",
     "admin.host.step.source": "Incus paket kaynağını ekler (Zabbly, aylık kanal); önce anahtarını denetler",
     "admin.host.step.incus":
-      "Container için Incus'u (incus-base) ve btrfs-progs'u kurar; Incus'u sabitler, yalnız sen onaylayınca güncellenir",
+      "Container için Incus'u (incus-base) ve btrfs-progs'u kurar; Incus makineyle birlikte açılır ve yalnız sen onaylayınca güncellenir",
     "admin.host.step.storage": "Container'lar için aşağıdaki boyutta bir dosyada btrfs yeri açar",
     "admin.host.step.user": "Hub anahtarıyla apex-incus kullanıcısını açar; Incus'u yalnız o çalıştırır",
     "admin.host.step.docker":

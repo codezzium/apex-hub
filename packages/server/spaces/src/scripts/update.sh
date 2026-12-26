@@ -26,5 +26,6 @@ step service
 timeout 330 incus admin waitready --timeout=300 </dev/null >/dev/null 2>&1 || stop 75 "the Incus service did not come back after the update (journalctl -u incus)"
 [ "$(version)" = "$target" ] || stop 74 "Incus $target did not get installed (see $dir/apt.log)"
 apt-mark hold $held </dev/null >/dev/null 2>&1 && note hold
+start_at_boot
 step done
 printf 'apex\nok\n'

@@ -8,6 +8,7 @@ export * from "./forms";
 export * from "./idea";
 export * from "./mcp";
 export * from "./offers";
+export * from "./outside";
 export * from "./present";
 export * from "./questions";
 export * from "./schedules";

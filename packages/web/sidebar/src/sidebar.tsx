@@ -45,7 +45,7 @@ import {
   type SidebarStatus,
   tellsDone,
 } from "./rows";
-import type { MenuTarget, SidebarActions } from "./tools";
+import type { MenuTarget, MessageFinder, SidebarActions } from "./tools";
 import {
   arrange,
   type GroupKind,
@@ -105,6 +105,8 @@ export interface SidebarProps {
   readonly onFold?: (key: string, open: boolean) => void;
   readonly tools?: SideTools | null;
   readonly actions?: SidebarActions;
+  readonly finder?: MessageFinder;
+  readonly searchAsked?: number;
   readonly onAnswer?: (sessionId: string, question: QuickQuestion, choice: string) => void;
   readonly onSelect: (sessionId: string) => void;
   readonly onNew: () => void;
@@ -488,16 +490,25 @@ function Group({
 function SearchField({
   i18n,
   query,
+  asked,
   onQuery,
   onClose,
 }: {
+  readonly asked: number;
   readonly i18n: I18n;
   readonly query: string;
   readonly onQuery: (query: string) => void;
   readonly onClose: () => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => field.current?.focus(), []);
+  const chosen = useRef(asked);
+  useEffect(() => {
+    field.current?.focus();
+    if (chosen.current !== asked) {
+      chosen.current = asked;
+      field.current?.select();
+    }
+  }, [asked]);
   return (
     <>
       <input
@@ -546,7 +557,13 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     const timer = setTimeout(() => setIntro(false), 900);
     return () => clearTimeout(timer);
   }, []);
-  const [query, setQuery] = useState<string | null>(null);
+  const asked = props.searchAsked ?? 0;
+  const [query, setQuery] = useState<string | null>(asked > 0 ? "" : null);
+  const [answered, setAnswered] = useState(asked);
+  if (answered !== asked) {
+    setAnswered(asked);
+    setQuery(asked > 0 ? (query ?? "") : query);
+  }
   const [scope, setScope] = useState(props.scope);
   if (scope !== props.scope) {
     setScope(props.scope);
@@ -565,6 +582,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     [sessions, view, order, query, currentId],
   );
   const names = useMemo(() => namesOf(sessions), [sessions]);
+  const titles = useMemo(() => new Map(sessions.map(({ id, title }) => [id, title])), [sessions]);
   const found = query !== null && query.trim() !== "";
   const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
   if (!found && shut.size > 0) {
@@ -714,7 +732,13 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
             </Popover>
           </>
         ) : (
-          <SearchField i18n={i18n} query={query} onQuery={setQuery} onClose={() => setQuery(null)} />
+          <SearchField
+            i18n={i18n}
+            query={query}
+            asked={asked}
+            onQuery={setQuery}
+            onClose={() => setQuery(null)}
+          />
         )}
       </div>
       <nav ref={list} className="side-scroll" data-intro={intro || undefined}>
@@ -728,9 +752,11 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         ) : (
           <div className="side-empty">
             <p>{i18n.t("sidebar.noMatch")}</p>
-            <button type="button" className="btn btn-outline btn-xs" onClick={clear}>
-              {i18n.t("sidebar.view.clear")}
-            </button>
+            {found && !hides(props.view) ? null : (
+              <button type="button" className="btn btn-outline btn-xs" onClick={clear}>
+                {i18n.t("sidebar.view.clear")}
+              </button>
+            )}
           </div>
         )}
         {groups.map((group, index) => (
@@ -747,6 +773,9 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
             onTitle={onTitle}
           />
         ))}
+        {query === null || tools === null || props.finder === undefined ? null : (
+          <tools.MessageHits i18n={i18n} query={query} now={props.now} names={titles} finder={props.finder} />
+        )}
       </nav>
       {menu === null || tools === null || actions === undefined ? null : (
         <tools.SideMenu

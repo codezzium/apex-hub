@@ -12,6 +12,7 @@ import {
   MAX_WINDOW_ROWS,
   type RawRow,
   type Sized,
+  SPOKEN,
   toRow,
   type WindowOptions,
 } from "./journal";
@@ -190,6 +191,22 @@ export async function createArchivedJournal(
     return last === undefined ? [] : rowsBetween(sessionId, afterSeq + 1, last + 1);
   };
 
+  const readTexts = async (sessionId: string, afterSeq: number, limit: number): Promise<EventRow[]> => {
+    const sizes = await remote.read<Sized>(
+      `SELECT seq, octet_length(payload) AS bytes FROM ${table} WHERE session_id = $1 AND seq > $2 AND ${SPOKEN} ORDER BY seq LIMIT $3`,
+      [sessionId, afterSeq, Math.max(1, Math.min(MAX_WINDOW, limit))],
+    );
+    const last = fitting(sizes).at(-1)?.seq;
+    if (last === undefined) {
+      return [];
+    }
+    const rows = await remote.read<RawRow>(
+      `SELECT ${COLUMNS} FROM ${table} WHERE session_id = $1 AND seq > $2 AND seq <= $3 AND ${SPOKEN} ORDER BY seq`,
+      [sessionId, afterSeq, last],
+    );
+    return rows.map(toRow);
+  };
+
   return {
     ...local,
     pressure: () => (total > limits.pressureBytes ? remote.settled() : null),
@@ -223,6 +240,12 @@ export async function createArchivedJournal(
         ? local.after(sessionId, afterSeq, limit)
         : readAfter(sessionId, afterSeq, limit);
     },
+    texts(sessionId, afterSeq, limit) {
+      const from = tails.get(sessionId)?.from ?? 1;
+      return afterSeq + 1 >= from
+        ? local.texts(sessionId, afterSeq, limit)
+        : readTexts(sessionId, afterSeq, limit);
+    },
     async keep(rows) {
       kept.push(`(${rows((name) => name)})`);
       const found = await remote.read<RawRow & { session_id: string }>(
@@ -255,7 +278,7 @@ export async function createArchivedJournal(
         tails.delete(sessionId);
       }
       ops.delete(sessionId);
-      remote.deleteEvents(sessionId);
+      remote.run(`DELETE FROM ${table} WHERE session_id = $1`, [sessionId]);
     },
   };
 }

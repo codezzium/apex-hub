@@ -13,6 +13,8 @@ import {
   FolderListingSchema,
   type Forked,
   ForkedSchema,
+  type FoundMessages,
+  FoundMessagesSchema,
   GrantListSchema,
   type GrantSummary,
   HubError,
@@ -22,6 +24,8 @@ import {
   type ModelChoice,
   type OptionsResult,
   OptionsResultSchema,
+  type OutsideTaken,
+  OutsideTakenSchema,
   SEND_TEXT_LIMIT,
   SessionEventsSchema,
   type SessionItem,
@@ -31,6 +35,7 @@ import {
   type SessionStateWire,
   type SessionSummary,
   SessionSummarySchema,
+  type SessionWindow,
   SessionWindowSchema,
   SidebarRemoveSchema,
   type StopResult,
@@ -42,8 +47,22 @@ import {
 } from "@apex-hub/protocol";
 import type { ConnectionStatus, Me, SyncClient, TopicHandler } from "@apex-hub/web-sync";
 
+export interface Past {
+  readonly items: readonly SessionItem[];
+  readonly olderSeq: number | null;
+  readonly loading: { readonly older: boolean; readonly newer: boolean };
+}
+
+export interface FeedTarget {
+  readonly seq: number;
+  readonly words?: readonly string[];
+}
+
 export interface Feed {
   readonly sessionId: string;
+  readonly past: Past | null;
+  readonly place: number;
+  readonly target: FeedTarget | null;
   readonly items: readonly SessionItem[];
   readonly olderSeq: number | null;
   readonly loaded: boolean;
@@ -143,6 +162,7 @@ export interface StoreOptions {
   readonly keep?: number;
   readonly keepBytes?: number;
   readonly draftMs?: number;
+  readonly retryMs?: number;
   readonly pageSize?: number;
   readonly onInvalid?: (topic: string, kind: string, error: unknown) => void;
   readonly outbox?: OutboxPort;
@@ -157,12 +177,17 @@ export interface HubStore {
   open(sessionId: string): void;
   show(sessionId: string | null): void;
   loadOlder(sessionId: string): Promise<void>;
+  loadNewer(sessionId: string): Promise<void>;
+  goTo(sessionId: string, to: FeedTarget, wanted?: () => boolean): Promise<void>;
+  leavePast(sessionId: string): void;
+  search(text: string): Promise<FoundMessages>;
   send(sessionId: string, text: string, files?: readonly UploadedFile[]): Promise<void>;
   unsent(): readonly Outgoing[];
   answer(sessionId: string, requestId: string, allow: boolean, detail?: AnswerDetail): Promise<void>;
   interrupt(sessionId: string): Promise<StopResult>;
   stopTask(sessionId: string, taskId: string): Promise<void>;
   toBackground(sessionId: string, toolUseId: string): Promise<void>;
+  takeOutside(sessionId: string): Promise<OutsideTaken>;
   stop(sessionId: string): Promise<StopResult>;
   takeBack(sessionId: string, messageId?: string): Promise<TakenBack>;
   sendNow(sessionId: string, messageId: string): Promise<void>;
@@ -214,9 +239,32 @@ function stopped(reply: unknown): StopResult {
   return StopResultSchema.safeParse(reply).data ?? NOTHING_BACK;
 }
 
+const GO_BACK = 60;
+const RETRY_MS = 3000;
+const AT_REST: Past["loading"] = { older: false, newer: false };
+
+function joined(feed: Feed, past: Past): Feed {
+  const last = past.items.at(-1)?.seq ?? 0;
+  const first = feed.items[0]?.seq;
+  return first === undefined || last + 1 < first
+    ? { ...feed, past }
+    : {
+        ...feed,
+        past: null,
+        items: [...past.items, ...feed.items.filter(({ seq }) => seq > last)],
+        olderSeq: past.olderSeq,
+      };
+}
+
+const holds = (items: readonly SessionItem[], seq: number): boolean =>
+  (items[0]?.seq ?? Number.POSITIVE_INFINITY) <= seq && seq <= (items.at(-1)?.seq ?? 0);
+
 function emptyFeed(sessionId: string): Feed {
   return {
     sessionId,
+    past: null,
+    place: 0,
+    target: null,
     items: [],
     olderSeq: null,
     loaded: false,
@@ -376,7 +424,8 @@ export function createHubStore(options: StoreOptions): HubStore {
     let bytes = 0;
     for (const sessionId of live.keys()) {
       if (sessionId !== current && sessionId !== shown) {
-        for (const item of feeds.get(sessionId)?.items ?? []) {
+        const feed = feeds.get(sessionId);
+        for (const item of [...(feed?.items ?? []), ...(feed?.past?.items ?? [])]) {
           bytes += item.payload.length;
         }
       }
@@ -776,6 +825,73 @@ export function createHubStore(options: StoreOptions): HubStore {
     }
   }
 
+  const seeking = new Map<string, object>();
+  const leavePast = (sessionId: string): void => {
+    seeking.delete(sessionId);
+    const feed = feeds.get(sessionId);
+    if (feed !== undefined && (feed.past !== null || feed.target !== null)) {
+      setFeed(sessionId, (current) => ({
+        ...current,
+        past: null,
+        target: null,
+        place: current.past === null ? current.place : current.place + 1,
+      }));
+    }
+  };
+  const page = async (args: {
+    readonly sessionId: string;
+    readonly before?: number;
+    readonly after?: number;
+    readonly limit: number;
+  }): Promise<SessionWindow> => SessionWindowSchema.parse(await read("sessions.window", args));
+  const loadPast = async (sessionId: string, side: "older" | "newer"): Promise<void> => {
+    const feed = feeds.get(sessionId);
+    const past = feed?.past ?? null;
+    const edge = side === "older" ? past?.items[0] : past?.items.at(-1);
+    if (
+      feed === undefined ||
+      past === null ||
+      edge === undefined ||
+      past.loading[side] ||
+      (side === "older" && past.olderSeq === null)
+    ) {
+      return;
+    }
+    const { place } = feed;
+    const settle = (change: (feed: Feed, now: Past) => Feed): void =>
+      setFeed(sessionId, (current) =>
+        current.place !== place || current.past === null
+          ? current
+          : change(current, {
+              ...current.past,
+              loading: { ...current.past.loading, [side]: false },
+            }),
+      );
+    setFeed(sessionId, (current) => ({
+      ...current,
+      past: { ...past, loading: { ...past.loading, [side]: true } },
+    }));
+    try {
+      const { items, olderSeq } = await page({
+        sessionId,
+        ...(side === "older" ? { before: edge.seq } : { after: edge.seq }),
+        limit: pageSize,
+      });
+      settle((current, now) =>
+        side === "older"
+          ? { ...current, past: { ...now, items: [...items, ...now.items], olderSeq } }
+          : items.length === 0
+            ? { ...current, past: null, place: place + 1 }
+            : joined(current, { ...now, items: [...now.items, ...items] }),
+      );
+    } catch {
+      later(() => settle((current, now) => ({ ...current, past: now })));
+    }
+  };
+  const later = (then: () => void): void => {
+    setTimeout(() => (disposed ? undefined : then()), options.retryMs ?? RETRY_MS);
+  };
+
   const trim = (opened: string): void => {
     while (live.size > keep || (live.size > 1 && warmBytes(opened) > keepBytes)) {
       const oldest = [...live.keys()].find((id) => id !== opened && id !== shown);
@@ -810,14 +926,59 @@ export function createHubStore(options: StoreOptions): HubStore {
     },
     open,
     show(sessionId) {
+      if (shown !== null && shown !== sessionId) {
+        leavePast(shown);
+      }
       shown = sessionId;
       if (sessionId !== null) {
         open(sessionId);
         trim(sessionId);
       }
     },
+    loadNewer: (sessionId) => loadPast(sessionId, "newer"),
+    leavePast,
+    async goTo(sessionId, to, wanted = () => true) {
+      const { seq } = to;
+      const feed = feeds.get(sessionId);
+      if (feed === undefined || !feed.loaded || feed.denied) {
+        throw new Error("the messages of the session have not arrived");
+      }
+      const asked = {};
+      seeking.set(sessionId, asked);
+      const target = { ...to };
+      if (feed.past !== null && holds(feed.past.items, seq)) {
+        setFeed(sessionId, (current) => ({ ...current, target }));
+      } else if (feed.olderSeq === null || (feed.items[0]?.seq ?? 0) <= seq) {
+        leavePast(sessionId);
+        setFeed(sessionId, (current) => ({ ...current, target }));
+      } else {
+        const [upTo, on] = await Promise.all([
+          page({ sessionId, before: seq + 1, limit: GO_BACK }),
+          page({ sessionId, after: seq, limit: pageSize }),
+        ]);
+        if (seeking.get(sessionId) !== asked || !feeds.has(sessionId) || !wanted()) {
+          return;
+        }
+        setFeed(sessionId, (current) => {
+          const next = joined(current, {
+            items: [...upTo.items, ...on.items],
+            olderSeq: upTo.olderSeq,
+            loading: AT_REST,
+          });
+          const stays = next.past === null && current.past === null;
+          return { ...next, target, place: stays ? current.place : current.place + 1 };
+        });
+      }
+      flush();
+    },
+    async search(text) {
+      return FoundMessagesSchema.parse(await read("search.messages", { text }));
+    },
     async loadOlder(sessionId) {
       const feed = feeds.get(sessionId);
+      if (feed !== undefined && feed.past !== null) {
+        return loadPast(sessionId, "older");
+      }
       const first = feed?.items[0];
       if (
         feed === undefined ||
@@ -850,7 +1011,7 @@ export function createHubStore(options: StoreOptions): HubStore {
           };
         });
       } catch {
-        setFeed(sessionId, (current) => ({ ...current, loadingOlder: false }));
+        later(() => setFeed(sessionId, (current) => ({ ...current, loadingOlder: false })));
       }
     },
     async send(sessionId, text, files = []) {
@@ -895,6 +1056,9 @@ export function createHubStore(options: StoreOptions): HubStore {
     },
     async stopTask(sessionId, taskId) {
       await mutate("sessions.stopTask", { sessionId, taskId });
+    },
+    async takeOutside(sessionId) {
+      return OutsideTakenSchema.parse(await mutate("sessions.takeOutside", { sessionId }));
     },
     async toBackground(sessionId, toolUseId) {
       await mutate("sessions.toBackground", { sessionId, toolUseId });

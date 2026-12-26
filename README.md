@@ -2,14 +2,15 @@
 
 A fast, self-hosted web hub for running Claude Code sessions on your own Linux machines and following them from any browser.
 
-> **Status:** early release. The core is in place; a terminal and message search are not there yet.
+> **Status:** early release. The core is in place; a terminal is not there yet.
 
 ## What it does
 
 - Runs Claude Code sessions on your machines over SSH. No agent is installed on the machines; Claude Code runs unmodified, signed in with your own Claude account.
 - Sessions keep running when you close the browser or the hub restarts. Loops (`CronCreate`, `ScheduleWakeup`) keep going too.
-- A chat screen built for speed: streaming replies, folded tool rows, permission requests that you allow once or together with the rule Claude offers to keep, Claude's questions and plans answered right in the chat, model, effort and permission mode, a `/` menu with Claude's own commands, the files of the project when you type `@`, Claude's guess for your next message (Tab takes it), and how much of the account's limit is used.
+- A chat screen built for speed: streaming replies, folded tool rows, permission requests that you allow once or together with the rule Claude offers to keep, Claude's questions and plans answered right in the chat, model, effort and permission mode, a `/` menu with Claude's own commands, the files of the project when you type `@`, Claude's guess for your next message (Tab takes it), how much of the account's limit is used, and what fills the context.
 - What Claude did, and the way back: every file that differs from the last commit with its lines, the output of a command while it runs in the background, taking back Claude's file changes since any message, and a new session that starts from any message.
+- Search (Ctrl+K) over everything you and Claude said in all your sessions; a hit opens the conversation right at that message.
 - MCP servers: a sign when one did not connect or needs a sign-in, and a window to connect it again, sign in or switch it off.
 - [Files and images in the chat](#files-in-the-chat): pick, paste or drop them; Claude gets the file, not a wall of base64.
 - Claude accounts: add several, put them in order, and sessions move to the next account when one hits its usage limit.
@@ -111,7 +112,7 @@ When Claude names a file, or reads or writes one, its path in the chat is underl
 
 An admin can turn a Debian 13 machine into a pool of containers that people open for themselves:
 
-1. Add the machine to a space, then press **Prepare for containers** on the Admin page. The hub first only looks at the machine and lists every step. Once you approve, it installs [Incus](https://linuxcontainers.org/incus/) from [Zabbly's stable channel](https://github.com/zabbly/incus), makes a btrfs file of the size you choose, adds the user `apex-incus` and tests everything with a throwaway container. This needs root once: SSH as root, passwordless `sudo` of your own machine user, or the shown commands run by you. A machine that already has its own Incus works too: the same button shows what to run there.
+1. Add the machine to a space, then press **Prepare for containers** on the Admin page. The hub first only looks at the machine and lists every step. Once you approve, it installs [Incus](https://linuxcontainers.org/incus/) from [Zabbly's stable channel](https://github.com/zabbly/incus), makes a btrfs file of the size you choose, adds the user `apex-incus`, lets Incus start with the machine and tests everything with a throwaway container. This needs root once: SSH as root, passwordless `sudo` of your own machine user, or the shown commands run by you. A machine that already has its own Incus works too: the same button shows what to run there.
 2. Press **Make it a container pool**. Choose who may use it, how many containers each person gets and how big their disks may be. Limits for cores and memory are optional.
 3. People press **New container** on their Machines page. The first one on a machine takes a few minutes, because the hub also builds its image there; later ones take seconds.
 
@@ -148,7 +149,7 @@ Copy `.env.example` to `.env` and change what you need. `bun run dev` reads `.en
 
 With `APEX_HUB_CLAUDE_UPDATES=1` the hub reads Claude's latest version once an hour and runs `claude update` on every machine where it found an older Claude. Running sessions keep their Claude; new ones start on the new version. With `0` nothing runs on its own, but admins can still press Check now on the Admin page. Any other value stops the hub with an error.
 
-With `APEX_HUB_HOST_CHECKS=1` the hub signs in twice a day to every machine that carries its containers, and to its own machine if you marked it on the Admin page. It reads the Incus version, a kernel that waits for a restart and whether automatic security updates are on, and shows on the Admin page what needs you. A host whose Incus comes from Zabbly asks `pkgs.zabbly.com` for the newest version. The hub changes nothing there until an admin approves it.
+With `APEX_HUB_HOST_CHECKS=1` the hub signs in a few minutes after it starts and then twice a day to every machine that carries its containers, and to its own machine if you marked it on the Admin page. It reads the Incus version, a kernel that waits for a restart and whether automatic security updates are on, and shows on the Admin page what needs you. A host whose Incus comes from Zabbly asks `pkgs.zabbly.com` for the newest version. The hub also has Incus save its list of running containers (`incus admin sql global .sync`), because Incus reads that list when the machine starts: without it, containers stay off after a power cut. It changes nothing else there until an admin approves it.
 
 To check for Claude updates more or less often, set the minutes in `config.json` in the data folder: `{"modules":{"updates":{"settings":{"claudeUpdateMinutes":30}}}}`.
 

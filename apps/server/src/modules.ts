@@ -11,6 +11,7 @@ import { opsModule } from "@apex-hub/server-ops";
 import { projectionsModule } from "@apex-hub/server-projections";
 import { realtimeModule } from "@apex-hub/server-realtime";
 import { runsModule } from "@apex-hub/server-runs";
+import { searchModule } from "@apex-hub/server-search";
 import { sessionsModule } from "@apex-hub/server-sessions";
 import { spacesModule } from "@apex-hub/server-spaces";
 import { updatesModule } from "@apex-hub/server-updates";
@@ -30,6 +31,7 @@ export const coreServerModules: readonly AnyServerModule[] = [
   accountsModule,
   spacesModule,
   updatesModule,
+  searchModule,
   commandsModule,
   realtimeModule,
   opsModule,

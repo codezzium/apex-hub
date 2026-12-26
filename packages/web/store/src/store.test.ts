@@ -427,6 +427,168 @@ describe("hub store", () => {
     expect(feed?.loadingOlder).toBe(false);
   });
 
+  const seqs = (from: number, to: number): SessionItem[] =>
+    Array.from({ length: to - from + 1 }, (_, index) => event(from + index));
+  const settle = async (h: Harness): Promise<void> => {
+    await Bun.sleep(0);
+    h.flush();
+  };
+  const reply = async (
+    h: Harness & { readonly answered: { count: number } },
+    items: readonly SessionItem[],
+    olderSeq: number | null = null,
+  ) => {
+    const answered = h.answered;
+    const frame = h.socket().frames("req")[answered.count];
+    answered.count += 1;
+    h.socket().receive({ t: "res", id: frame?.id, ok: true, data: { items, olderSeq } });
+    await settle(h);
+    return frame?.args;
+  };
+  const distant = () => {
+    const h = Object.assign(harness(), { answered: { count: 0 } });
+    h.store.show("a");
+    h.socket().receive({
+      t: "ev",
+      topic: "s:a",
+      kind: "window",
+      data: { items: seqs(900, 910), olderSeq: 900 },
+    });
+    h.socket().receive({ t: "ev", topic: "s:a", kind: "state", data: state("a") });
+    h.flush();
+    const feed = () => h.store.getSnapshot().feeds.get("a");
+    const past = (): number[] | null => {
+      const items = feed()?.past?.items;
+      return items === undefined ? null : [items[0]?.seq ?? 0, items.at(-1)?.seq ?? 0];
+    };
+    const tail = (): number[] => [feed()?.items[0]?.seq ?? 0, feed()?.items.at(-1)?.seq ?? 0];
+    return { h, feed, past, tail };
+  };
+
+  test("goes to a distant message without the messages between, and pages both ways from there", async () => {
+    const { h, feed, past, tail } = distant();
+    const going = h.store.goTo("a", { seq: 300 });
+    expect(await reply(h, seqs(241, 300), 241)).toEqual({ sessionId: "a", before: 301, limit: 60 });
+    expect(past()).toBeNull();
+    expect(await reply(h, seqs(301, 450), 301)).toEqual({ sessionId: "a", after: 300, limit: 150 });
+    await going;
+    expect([past(), feed()?.past?.olderSeq, feed()?.place, tail()]).toEqual([[241, 450], 241, 1, [900, 910]]);
+    expect(feed()?.target).toEqual({ seq: 300 });
+    const both = [h.store.loadOlder("a"), h.store.loadOlder("a"), h.store.loadNewer("a")];
+    h.flush();
+    expect(feed()?.past?.loading).toEqual({ older: true, newer: true });
+    expect(await reply(h, seqs(91, 240), 91)).toEqual({ sessionId: "a", before: 241, limit: 150 });
+    expect(feed()?.past?.loading).toEqual({ older: false, newer: true });
+    expect(await reply(h, seqs(451, 600), 451)).toEqual({ sessionId: "a", after: 450, limit: 150 });
+    await Promise.all(both);
+    expect([past(), feed()?.past?.loading]).toEqual([[91, 600], { older: false, newer: false }]);
+    await h.store.goTo("a", { seq: 100 });
+    expect([h.socket().frames("req").length, feed()?.target]).toEqual([4, { seq: 100 }]);
+    h.socket().receive({ t: "ev", topic: "s:a", kind: "events", data: { items: [event(911)] } });
+    h.flush();
+    expect([past(), tail()]).toEqual([
+      [91, 600],
+      [900, 911],
+    ]);
+    h.store.leavePast("a");
+    h.flush();
+    expect([feed()?.past, feed()?.place, tail(), feed()?.olderSeq]).toEqual([null, 2, [900, 911], 900]);
+  });
+
+  test("going on from the past reaches the newest messages without a jump", async () => {
+    const { h, feed, past, tail } = distant();
+    const going = h.store.goTo("a", { seq: 700 });
+    await reply(h, seqs(641, 700), 641);
+    await reply(h, seqs(701, 850), 701);
+    await going;
+    const newer = h.store.loadNewer("a");
+    expect(await reply(h, seqs(851, 905), 851)).toEqual({ sessionId: "a", after: 850, limit: 150 });
+    await newer;
+    expect([past(), feed()?.place, tail(), feed()?.olderSeq]).toEqual([null, 1, [641, 910], 641]);
+    expect(feed()?.items.map(({ seq }) => seq)).toEqual(seqs(641, 910).map(({ seq }) => seq));
+  });
+
+  test("a message near the end only brings the older ones, one in sight asks for nothing", async () => {
+    const { h, feed, past, tail } = distant();
+    await h.store.goTo("a", { seq: 905 });
+    expect(h.socket().frames("req")).toEqual([]);
+    const going = h.store.goTo("a", { seq: 880 });
+    await reply(h, seqs(821, 880), 821);
+    await reply(h, seqs(881, 910), 881);
+    await going;
+    expect([past(), feed()?.place, tail()]).toEqual([null, 0, [821, 910]]);
+  });
+
+  test("the last message asked for wins, and leaving the session leaves the past", async () => {
+    const { h, feed, past } = distant();
+    const first = h.store.goTo("a", { seq: 300 });
+    const second = h.store.goTo("a", { seq: 500 });
+    await reply(h, seqs(241, 300), 241);
+    await reply(h, seqs(301, 450), 301);
+    expect(past()).toBeNull();
+    await reply(h, seqs(441, 500), 441);
+    await reply(h, seqs(501, 650), 501);
+    await Promise.all([first, second]);
+    expect(past()).toEqual([441, 650]);
+    h.store.show("b");
+    h.flush();
+    expect(feed()?.past).toBeNull();
+  });
+
+  test("a page that fails is asked for again only after a pause", async () => {
+    const h = Object.assign(harness(undefined, undefined, { retryMs: 40 }), { answered: { count: 0 } });
+    h.store.show("a");
+    h.socket().receive({
+      t: "ev",
+      topic: "s:a",
+      kind: "window",
+      data: { items: seqs(900, 910), olderSeq: 900 },
+    });
+    h.socket().receive({ t: "ev", topic: "s:a", kind: "state", data: state("a") });
+    const going = h.store.goTo("a", { seq: 300 });
+    await reply(h, seqs(241, 300), 241);
+    await reply(h, seqs(301, 450), 301);
+    await going;
+    const loading = () => h.store.getSnapshot().feeds.get("a")?.past?.loading.newer;
+    const newer = h.store.loadNewer("a");
+    const id = h.socket().frames("req").at(-1)?.id;
+    h.socket().receive({ t: "res", id, ok: false, err: { code: "throttled", retry: false } });
+    await newer;
+    await h.store.loadNewer("a");
+    h.flush();
+    expect([h.socket().frames("req").length, loading()]).toEqual([3, true]);
+    await Bun.sleep(60);
+    h.flush();
+    expect(loading()).toBe(false);
+  });
+
+  test("nothing opens for somebody who went on, and a session that has not arrived says so", async () => {
+    const { h, past } = distant();
+    const going = h.store.goTo("a", { seq: 300 }, () => false);
+    await reply(h, seqs(241, 300), 241);
+    await reply(h, seqs(301, 450), 301);
+    await going;
+    expect(past()).toBeNull();
+    h.store.open("b");
+    await expect(h.store.goTo("b", { seq: 3 })).rejects.toThrow("not arrived");
+  });
+
+  test("a search and a jump that fail say so", async () => {
+    const { h, past } = distant();
+    const looking = h.store.search("merhaba");
+    const [frame] = h.socket().frames("req");
+    expect([frame?.op, frame?.args]).toEqual(["search.messages", { text: "merhaba" }]);
+    h.socket().receive({ t: "res", id: frame?.id, ok: true, data: { hits: "none" } });
+    await expect(looking).rejects.toThrow();
+    const going = outcome(h.store.goTo("a", { seq: 300 }));
+    const failed = { code: "internal", retry: false };
+    for (const { id } of h.socket().frames("req").slice(1)) {
+      h.socket().receive({ t: "res", id, ok: false, err: failed });
+    }
+    expect(await going).toBe("refused");
+    expect(past()).toBeNull();
+  });
+
   test("gives every mutation a fresh opId and maps the session ops", async () => {
     const h = harness();
     const done = [

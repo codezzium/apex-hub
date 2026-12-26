@@ -2,6 +2,7 @@ import type { FileRef } from "@apex-hub/core-transcript";
 import {
   type Account,
   DEFAULT_SETTINGS,
+  type FoundMessage,
   type GrantSummary,
   SEND_TEXT_LIMIT,
   type SessionItem,
@@ -195,9 +196,8 @@ function useNow(intervalMs: number | null): number {
   return now;
 }
 
-function useVisibleItems(feed: Feed | undefined): readonly SessionItem[] {
+function useVisibleItems(items: readonly SessionItem[] = NO_ITEMS): readonly SessionItem[] {
   const last = useRef<VisibleItems>({ source: NO_ITEMS, visible: NO_ITEMS });
-  const items = feed?.items ?? NO_ITEMS;
   return useMemo(() => {
     last.current = visibleFrom(last.current, items);
     return last.current.visible;
@@ -249,8 +249,9 @@ type PasswordForm = typeof import("./sign-in")["PasswordDialog"];
 const NO_CLAUDE: ReadonlySet<string | undefined> = new Set(["claude_missing", "claude_too_old"]);
 const PAGE_AWAY = { detail: { problem: "hub_away" } };
 const LOAD_WAIT_MS = 2000;
+const FOUND_WAIT_MS = 20_000;
 
-function feedLoaded(store: HubStore, sessionId: string): Promise<void> {
+function feedLoaded(store: HubStore, sessionId: string, waitMs = LOAD_WAIT_MS): Promise<void> {
   return new Promise((resolve) => {
     const look = (): void => {
       if (store.getSnapshot().feeds.get(sessionId)?.loaded === true) {
@@ -258,7 +259,7 @@ function feedLoaded(store: HubStore, sessionId: string): Promise<void> {
       }
     };
     const stop = store.subscribe(look);
-    const timer = setTimeout(() => done(), LOAD_WAIT_MS);
+    const timer = setTimeout(() => done(), waitMs);
     const done = (): void => {
       stop();
       clearTimeout(timer);
@@ -395,7 +396,8 @@ export function LiveApp({
     currentId === null ? undefined : (hub.sessions.get(currentId) ?? hub.archived.get(currentId));
   const covered = useNarrow() && sidebarOpen;
   const { calls, settling, onFollow } = useReading(store, hub, currentId, covered);
-  const items = useVisibleItems(feed);
+  const past = feed?.past ?? null;
+  const items = useVisibleItems(past === null ? feed?.items : past.items);
   const pending = usePending(feed);
   const status = feed?.state?.status ?? summary?.state?.status;
   const ticking = thinkingOf(feed?.items ?? NO_ITEMS, status, 0) !== null;
@@ -664,6 +666,67 @@ export function LiveApp({
     [store],
   );
 
+  const [searchAsked, setSearchAsked] = useState(0);
+  const finder = useMemo(
+    () => ({
+      find: store.search,
+      onHit: async ({ sessionId, seq, parts }: FoundMessage): Promise<void> => {
+        const words = parts.flatMap(({ text, hit }) => (hit ? [text] : []));
+        moves.current += 1;
+        const from = moves.current;
+        const reach = async (): Promise<void> => {
+          await feedLoaded(store, sessionId, FOUND_WAIT_MS);
+          const arrived = store.getSnapshot().feeds.get(sessionId);
+          if (arrived?.loaded !== true) {
+            throw PAGE_AWAY;
+          }
+          if (!arrived.denied) {
+            await store.goTo(sessionId, { seq, words }, () => moves.current === from);
+          }
+        };
+        try {
+          await withSign(reach(), () => {
+            const sign = toast.loading(said.current.t("app.find.running"));
+            return () => toast.dismiss(sign);
+          });
+        } catch (error) {
+          refused("find")(error);
+          return;
+        }
+        if (moves.current === from) {
+          go({ kind: "session", id: sessionId });
+        }
+      },
+    }),
+    [store, go, refused],
+  );
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const wanted = event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey);
+      if (wanted && !event.altKey && !event.shiftKey && document.querySelector(".dialog") === null) {
+        event.preventDefault();
+        setSidebarOpen(true);
+        setSearchAsked((count) => count + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (!sidebarOpen) {
+      setSearchAsked(0);
+    }
+  }, [sidebarOpen]);
+  const onLoadNewer = useCallback(() => {
+    if (currentId !== null) {
+      void store.loadNewer(currentId);
+    }
+  }, [store, currentId]);
+  const onLeavePast = useCallback(() => {
+    if (currentId !== null) {
+      store.leavePast(currentId);
+    }
+  }, [store, currentId]);
   const onLoadOlder = useCallback(() => {
     if (currentId !== null) {
       void store.loadOlder(currentId);
@@ -971,6 +1034,34 @@ export function LiveApp({
     },
     [act, currentId],
   );
+  const onOutside = useCallback(async (): Promise<void> => {
+    if (currentId === null) {
+      return;
+    }
+    const { t } = said.current;
+    try {
+      const { messages, working, older, apart } = await withSign(store.takeOutside(currentId), () => {
+        const sign = toast.loading(t("app.outside.running"));
+        return () => toast.dismiss(sign);
+      });
+      const more = working
+        ? t("app.outside.working")
+        : older
+          ? t("app.outside.older")
+          : apart > 0
+            ? t("app.outside.apart", { n: apart })
+            : undefined;
+      if (messages > 0) {
+        toast.success(t(messages === 1 ? "app.outside.got.one" : "app.outside.got.other", { n: messages }), {
+          ...(more === undefined ? {} : { description: more }),
+        });
+      } else {
+        toast.info(t("app.outside.none"), { ...(more === undefined ? {} : { description: more }) });
+      }
+    } catch (error) {
+      refused("outside")(error);
+    }
+  }, [store, currentId, refused]);
   const onUnread = useCallback(() => {
     if (currentId !== null) {
       store.markUnread(currentId).catch(refused("unread"));
@@ -1157,7 +1248,9 @@ export function LiveApp({
     }
   }, [signed, refused]);
 
-  const older: OlderState = feed?.loadingOlder ? "loading" : feed?.olderSeq != null ? "more" : "none";
+  const olderSeq = past === null ? feed?.olderSeq : past.olderSeq;
+  const olderLoads = past === null ? feed?.loadingOlder === true : past.loading.older;
+  const older: OlderState = olderLoads ? "loading" : olderSeq != null ? "more" : "none";
   const state = feed?.state ?? summary?.state ?? null;
   const grantId = summary?.grantId ?? null;
   const mode = state?.accountMode ?? "auto";
@@ -1368,6 +1461,11 @@ export function LiveApp({
         loaded={feed?.loaded ?? false}
         older={older}
         onLoadOlder={onLoadOlder}
+        newer={past === null ? "none" : past.loading.newer ? "loading" : "more"}
+        place={feed?.place ?? 0}
+        onLoadNewer={onLoadNewer}
+        onLeavePast={onLeavePast}
+        {...(feed?.target == null ? {} : { target: feed.target })}
         onSend={onSend}
         {...(drafts === undefined ? {} : { composerDrafts: drafts })}
         {...(files === undefined ? {} : { files })}
@@ -1385,6 +1483,7 @@ export function LiveApp({
         onRename={onRename}
         onArchive={onArchive}
         onUnread={onUnread}
+        onOutside={onOutside}
         onFork={onFork}
         onSendNow={onSendNow}
         {...(asks === undefined ? {} : { mentions: asks, outputs: asks, onServers, onChanges, onRewind })}
@@ -1476,6 +1575,8 @@ export function LiveApp({
         onFold={onFold}
         tools={sideTools.page?.sideTools ?? null}
         onAnswer={answerFromList}
+        finder={finder}
+        searchAsked={searchAsked}
         onSelect={selectSession}
         onNew={startNew}
         onNewIn={startIn}

@@ -1,10 +1,19 @@
 import type { Database } from "./database";
 
 export type Param = string | number | null;
+export type Row = Record<string, Param>;
+
+export interface SentRows {
+  readonly table: string;
+  readonly key: readonly string[];
+  readonly text: string;
+  readonly rows: readonly Row[];
+}
 
 export interface RemoteStore {
   read<Row>(text: string, params?: readonly Param[]): Promise<Row[]>;
-  deleteEvents(sessionId: string): void;
+  put(sent: SentRows): void;
+  run(text: string, params: readonly Param[]): void;
   onEventsStored(fn: (lastSeqs: ReadonlyMap<string, number>) => void): void;
   bind(hubId: string): Promise<void>;
   fail(reason: string): void;

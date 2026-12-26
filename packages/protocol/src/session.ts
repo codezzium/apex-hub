@@ -123,6 +123,8 @@ export const ContextUsageSchema = z.object({
   max: z.number(),
   percent: z.number(),
   categories: z.array(ContextCategorySchema),
+  model: z.string().optional(),
+  memory: z.array(z.object({ path: z.string(), tokens: z.number() })).optional(),
 });
 export type ContextUsage = z.infer<typeof ContextUsageSchema>;
 
@@ -158,6 +160,27 @@ export const SessionStateSchema = z.object({
   problem: ErrorDetailSchema.optional(),
 });
 export type SessionStateWire = z.infer<typeof SessionStateSchema>;
+
+export const FoundMessageSchema = z.object({
+  sessionId: z.string(),
+  seq: Seq,
+  at: z.number(),
+  role: z.enum(["user", "claude"]),
+  title: z.string(),
+  spaceId: z.string(),
+  machine: z.string(),
+  cwd: z.string(),
+  archived: z.boolean(),
+  parts: z.array(z.object({ text: z.string(), hit: z.boolean() })),
+});
+export type FoundMessage = z.infer<typeof FoundMessageSchema>;
+
+export const FoundMessagesSchema = z.object({
+  hits: z.array(FoundMessageSchema),
+  more: z.boolean(),
+  behind: z.boolean(),
+});
+export type FoundMessages = z.infer<typeof FoundMessagesSchema>;
 
 export const ModelChoiceSchema = z.object({
   value: z.string(),

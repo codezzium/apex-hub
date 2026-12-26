@@ -13,6 +13,7 @@ import {
   PROVISION_SCRIPT,
   parseImage,
   parseIsolation,
+  parseProvision,
   REMOVE_SCRIPT,
   resizeRefused,
 } from "./containers";
@@ -254,6 +255,68 @@ describe.skipIf(Bun.which("sh") === null)("the isolation script against a fake i
     inHost(() => {
       expect(isolate("", "", "dir")).toMatchObject({ code: 81, answer: null, edits: 0 });
     });
+  });
+});
+
+const HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBox";
+
+const OPENING = `sleep() { :; }
+timeout() { shift; "$@"; }
+sync() { echo flush >> "$FAKE/calls"; }
+incus() {
+  printf '%s\\n' "$*" >> "$FAKE/calls"
+  case "$*" in
+    "info "*) return 1 ;;
+    "list "*) echo '10.196.99.20 (eth0)' ;;
+    *ssh_host_ed25519_key.pub) echo '${HOST_KEY} root@box' ;;
+    "admin sql "*) return "$FAKE_SYNC" ;;
+  esac
+}
+`;
+
+describe.skipIf(Bun.which("sh") === null)("a new container after a power cut", () => {
+  const open = (syncCode: number) => {
+    const home = mkdtempSync(join(tmpdir(), "apex-open-"));
+    try {
+      writeFileSync(join(home, "calls"), "");
+      const run = Bun.spawnSync(
+        [
+          "sh",
+          "-c",
+          `${OPENING}${PROVISION_SCRIPT}`,
+          "sh",
+          "ah-box",
+          "base",
+          "ssh-ed25519 AAAA",
+          "20GiB",
+          "prof",
+        ],
+        { env: { ...process.env, FAKE: home.replaceAll("\\", "/"), FAKE_SYNC: String(syncCode) } },
+      );
+      return {
+        code: run.exitCode,
+        made: parseProvision(run.stdout.toString()),
+        calls: readFileSync(join(home, "calls"), "utf8").trim().split("\n"),
+      };
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  };
+  const made = { address: "10.196.99.20", hostKey: HOST_KEY.split(" ")[1] ?? "", claude: true };
+
+  test("Incus writes down that it runs, on the disk, so that the machine starts it again", () => {
+    const opened = open(0);
+    expect(opened).toMatchObject({ code: 0, made });
+    expect(opened.calls.slice(-2)).toEqual(["admin sql global .sync", "flush"]);
+    expect(opened.calls.findIndex((call) => call.startsWith("launch "))).toBeLessThan(
+      opened.calls.indexOf("admin sql global .sync"),
+    );
+  });
+
+  test("the container is there also when Incus cannot write it down", () => {
+    const opened = open(1);
+    expect(opened).toMatchObject({ code: 0, made });
+    expect(opened.calls.at(-1)).toBe("admin sql global .sync");
   });
 });
 

@@ -125,6 +125,7 @@ describe("hub composition", () => {
       "admin",
       "attachments",
       "files",
+      "search",
       "commands",
       "realtime",
       "ops",

@@ -38,6 +38,7 @@
         "@apex-hub/server-projections": "workspace:*",
         "@apex-hub/server-realtime": "workspace:*",
         "@apex-hub/server-runs": "workspace:*",
+        "@apex-hub/server-search": "workspace:*",
         "@apex-hub/server-sessions": "workspace:*",
         "@apex-hub/server-spaces": "workspace:*",
         "@apex-hub/server-store": "workspace:*",
@@ -312,6 +313,18 @@
         "@apex-hub/tool-fake-claude": "workspace:*",
       },
     },
+    "packages/server/search": {
+      "name": "@apex-hub/server-search",
+      "version": "0.0.0",
+      "dependencies": {
+        "@apex-hub/protocol": "workspace:*",
+        "@apex-hub/server-journal": "workspace:*",
+        "@apex-hub/server-kernel": "workspace:*",
+        "@apex-hub/server-sessions": "workspace:*",
+        "@apex-hub/server-store": "workspace:*",
+        "zod": "4.6.7",
+      },
+    },
     "packages/server/sessions": {
       "name": "@apex-hub/server-sessions",
       "version": "0.0.0",
@@ -451,6 +464,7 @@
       "name": "@apex-hub/web-sidebar",
       "version": "0.0.0",
       "dependencies": {
+        "@apex-hub/protocol": "workspace:*",
         "@apex-hub/web-kit": "workspace:*",
         "lucide-react": "1.89.0",
         "react": "19.3.1",
@@ -627,6 +641,8 @@
     "@apex-hub/server-realtime": ["@apex-hub/server-realtime@workspace:packages/server/realtime"],
 
     "@apex-hub/server-runs": ["@apex-hub/server-runs@workspace:packages/server/runs"],
+
+    "@apex-hub/server-search": ["@apex-hub/server-search@workspace:packages/server/search"],
 
     "@apex-hub/server-sessions": ["@apex-hub/server-sessions@workspace:packages/server/sessions"],
 

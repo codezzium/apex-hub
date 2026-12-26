@@ -22,6 +22,7 @@
     "@apex-hub/server-projections": "workspace:*",
     "@apex-hub/server-realtime": "workspace:*",
     "@apex-hub/server-runs": "workspace:*",
+    "@apex-hub/server-search": "workspace:*",
     "@apex-hub/server-sessions": "workspace:*",
     "@apex-hub/server-spaces": "workspace:*",
     "@apex-hub/server-updates": "workspace:*",

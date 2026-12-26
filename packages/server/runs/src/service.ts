@@ -198,6 +198,7 @@ export interface Runs {
   liveSessions(): readonly string[];
   wake(grantId: string): void;
   closeIdle(untouchedMs: number): Promise<void>;
+  letRest(sessionId: string): Promise<boolean>;
   leaveAccount(accountId: string, grantIds?: ReadonlySet<string>): Promise<number>;
   clearLeftovers(): Promise<void>;
   reattachAll(): Promise<void>;
@@ -206,7 +207,8 @@ export interface Runs {
 
 export const RUNS: ServiceKey<Runs> = serviceKey<Runs>("runs", "api");
 
-type QuietEnd = "idle" | "account_removed";
+type QuietEnd = "idle" | "account_removed" | "outside";
+const UNTOLD_ENDS: ReadonlySet<string | null> = new Set(["account_removed", "outside"]);
 
 const HIDDEN_KINDS: ReadonlySet<string> = new Set([
   "system",
@@ -1579,7 +1581,7 @@ export function createRuns(deps: RunsDeps): Runs {
         entry.runId,
         "run_ended",
         { exitCode, reason },
-        ran && refusal === null && !mended && !leftAlone && reason !== "account_removed",
+        ran && refusal === null && !mended && !leftAlone && !UNTOLD_ENDS.has(reason),
       );
       if (leftAlone || (rebooted && worked)) {
         const { machine } = whoOf(entry.grantId);
@@ -2965,6 +2967,13 @@ export function createRuns(deps: RunsDeps): Runs {
           }
         }),
       );
+    },
+    async letRest(sessionId) {
+      const entry = live.get(sessionId);
+      if (entry !== undefined) {
+        await closeQuiet(sessionId, entry, "outside");
+      }
+      return !live.has(sessionId);
     },
     async leaveAccount(accountId, grantIds) {
       const using = () =>

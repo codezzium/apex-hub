@@ -143,7 +143,7 @@ describe.skipIf(target === null)("the hub's data in Postgres", () => {
       await store.settled();
       expect(await count()).toHaveLength(2);
       store.db.run("DELETE FROM events WHERE session_id = 's1'");
-      store.remote?.deleteEvents("s1");
+      store.remote?.run(`DELETE FROM ${store.remote.table("events")} WHERE session_id = $1`, ["s1"]);
       expect(await count()).toMatchObject([{ session_id: "s2", n: 2 }]);
       await store.close();
       const next = await open(schema);
@@ -248,6 +248,51 @@ describe.skipIf(target === null)("the hub's data in Postgres", () => {
         { id: "x\u2400", name: "Two", age: 5, share: 1 },
       ]);
       expect(again.db.query("SELECT * FROM pets").all()).toEqual([{ owner: "a", nr: 1, name: "Boncuk" }]);
+    },
+    LONG,
+  );
+
+  test(
+    "a table of its own in Postgres takes rows in order, and a search index of SQLite stays at home",
+    async () => {
+      const schema = testSchema();
+      deaths.length = 0;
+      warnings.length = 0;
+      const index = "CREATE VIRTUAL TABLE words USING fts5(word, content = '', contentless_delete = 1)";
+      const store = await open(schema, { migrations: set(EVENTS, PEOPLE, index) });
+      const { remote } = store;
+      if (remote === null) {
+        throw new Error("no Postgres");
+      }
+      store.db.run("INSERT INTO words (rowid, word) VALUES (1, 'local')");
+      const kept = await remote.read<{ name: string }>(
+        "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = $1 AND table_name LIKE 'words%'",
+        [schema],
+      );
+      expect(kept).toEqual([]);
+      const table = remote.table("shelf");
+      await remote.read(`CREATE TABLE ${table} (id bigint PRIMARY KEY, body text NOT NULL, words tsvector)`);
+      const text = `INSERT INTO ${table} SELECT id, body, array_to_tsvector(string_to_array(words, ' ')) FROM json_to_recordset($1::text::json) AS r(id bigint, body text, words text) ON CONFLICT (id) DO NOTHING`;
+      const put = (id: number, words: string, body = "text"): void =>
+        remote.put({ table: "shelf", key: ["id"], text, rows: [{ id, body, words }] });
+      put(1, "first");
+      remote.run(`DELETE FROM ${table} WHERE id = $1`, [1]);
+      put(2, "second", "a\0b \ud800");
+      put(3, "x".repeat(5000));
+      put(4, "fourth");
+      expect(await remote.read(`SELECT id, body FROM ${table} ORDER BY id`)).toEqual([
+        { id: 2, body: "a\u2400b \ufffd" },
+        { id: 4, body: "text" },
+      ]);
+      expect(
+        await remote.read(`SELECT id FROM ${table} WHERE words @@ $1::text::tsquery`, ["'fou':*"]),
+      ).toEqual([{ id: 4 }]);
+      expect(deaths).toEqual([]);
+      expect(warnings).toEqual(["Postgres refused rows; they are gone after a restart"]);
+      await store.close();
+      const again = await open(schema, { migrations: set(EVENTS, PEOPLE, index) });
+      expect(again.db.query("SELECT rowid FROM words WHERE words MATCH 'local'").all()).toEqual([]);
+      expect(await again.remote?.read(`SELECT count(*) AS n FROM ${table}`)).toEqual([{ n: 2 }]);
     },
     LONG,
   );

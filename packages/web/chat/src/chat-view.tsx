@@ -34,6 +34,7 @@ import {
 import {
   Archive,
   ArchiveRestore,
+  ArrowDown,
   ArrowUp,
   Bot,
   Brain,
@@ -46,6 +47,7 @@ import {
   Folder,
   GitBranch,
   Hourglass,
+  Import,
   KeyRound,
   Layers,
   LoaderCircle,
@@ -96,6 +98,7 @@ import {
   useFiles,
   whyFailed,
 } from "./files";
+import { markWords, wordsIn } from "./found-words";
 import { CopyLabelsContext } from "./markdown";
 import { closeMentions, MentionMenu, type MentionPort, mentionAt, putMention, useMentions } from "./mentions";
 import type { ForkFrom } from "./message-menu";
@@ -211,9 +214,16 @@ export interface ChatContext {
   readonly used: number;
   readonly max: number;
   readonly categories?: ContextUsage["categories"];
+  readonly model?: string;
+  readonly memory?: NonNullable<ContextUsage["memory"]>;
 }
 
 export type OlderState = "none" | "more" | "loading";
+
+export interface ChatTarget {
+  readonly seq: number;
+  readonly words?: readonly string[];
+}
 
 export interface ChatAccountChoice {
   readonly id: string;
@@ -252,6 +262,11 @@ export interface ChatViewProps {
   readonly away?: boolean;
   readonly loaded: boolean;
   readonly older: OlderState;
+  readonly newer?: OlderState;
+  readonly place?: number;
+  readonly target?: ChatTarget;
+  readonly onLoadNewer?: () => void;
+  readonly onLeavePast?: () => void;
   readonly onLoadOlder: () => void;
   readonly files?: FilePort;
   readonly fileDefault?: FileMode;
@@ -269,6 +284,7 @@ export interface ChatViewProps {
   readonly onRename: (title: string) => void;
   readonly onArchive: (archived: boolean) => void;
   readonly onUnread?: () => void;
+  readonly onOutside?: () => void;
   readonly onFork?: (from?: ForkFrom) => void | Promise<void>;
   readonly onRewind?: (messageId: string, text: string) => void;
   readonly onFollow?: (atBottom: boolean) => void;
@@ -359,6 +375,7 @@ const TopBar = memo(function TopBar({
   onRename,
   onArchive,
   onUnread,
+  onOutside,
   onFork,
   onServers,
   onChanges,
@@ -374,6 +391,7 @@ const TopBar = memo(function TopBar({
   | "onRename"
   | "onArchive"
   | "onUnread"
+  | "onOutside"
   | "onFork"
   | "onServers"
   | "onChanges"
@@ -397,6 +415,16 @@ const TopBar = memo(function TopBar({
             label: i18n.t("chat.session.changes"),
             icon: <FileDiff className="icon-sm" />,
             onSelect: onChanges,
+          },
+        ]),
+    ...(onOutside === undefined || session.readOnly === true
+      ? []
+      : [
+          {
+            key: "outside",
+            label: i18n.t("chat.session.outside"),
+            icon: <Import className="icon-sm" />,
+            onSelect: onOutside,
           },
         ]),
     ...(onServers === undefined || session.readOnly === true
@@ -1194,6 +1222,17 @@ const Composer = memo(function Composer({
       },
     );
   };
+  const onCompact = (): void => {
+    setFailure(null);
+    new Promise<void>((done) => done(onSend("/compact", NO_UPLOADS))).catch((error: unknown) => {
+      if (here.current) {
+        setRefusal(problemText(i18n, error).why);
+        setFailure("failed");
+      } else {
+        onUntold?.(sessionId, error);
+      }
+    });
+  };
   const back = useCallback((): void => {
     if (!touchOnly) {
       area.current?.focus();
@@ -1505,7 +1544,12 @@ const Composer = memo(function Composer({
         )}
         {session.limits === null ? null : <LimitsCard i18n={i18n} limits={session.limits} />}
         {session.context === null ? null : (
-          <ContextCard i18n={i18n} context={{ categories: [], ...session.context }}>
+          <ContextCard
+            i18n={i18n}
+            context={{ categories: [], ...session.context }}
+            folder={session.cwd}
+            onCompact={session.compacting ? undefined : onCompact}
+          >
             <ContextRing percent={session.context.percent} />
             {i18n.t("chat.context", { percent: session.context.percent })}
           </ContextCard>
@@ -1728,7 +1772,8 @@ function rowElement(list: HTMLElement | null, key: string): HTMLElement | null {
   return null;
 }
 
-const nearEnd = (log: HTMLElement): boolean => log.scrollHeight - log.scrollTop - log.clientHeight < NEAR_END;
+const nearEnd = (log: HTMLElement, reach = NEAR_END): boolean =>
+  log.scrollHeight - log.scrollTop - log.clientHeight < reach;
 
 function inSight(log: HTMLElement, row: HTMLElement | null): boolean {
   const box = log.getBoundingClientRect();
@@ -1750,9 +1795,12 @@ function holdAnchor(log: HTMLElement, list: HTMLElement | null, anchor: Anchor):
 
 const JUMP_PAGES = 40;
 const JUMP_OFFSET = 12;
+const FOUND_OFFSET = 180;
+
+const SPOKEN: ReadonlySet<Row["type"]> = new Set(["user", "assistant", "signin"]);
 
 interface Jump {
-  readonly sessionId: string;
+  sessionId: string | null;
   readonly task: ChatTask;
   pages: number;
   asked: number | null;
@@ -1954,17 +2002,21 @@ function RetrySign({ i18n, retry }: { readonly i18n: I18n; readonly retry: ApiRe
 }
 
 export function ChatView(props: ChatViewProps) {
-  const { i18n, session, loaded, older, onLoadOlder } = props;
-  const { rows: stable, blocks } = useStableRows(session.id, props.items, older === "none");
+  const { i18n, session, loaded, older, onLoadOlder, onLoadNewer, onLeavePast } = props;
+  const newer = props.newer ?? "none";
+  const inPast = newer !== "none";
+  const place = props.place === undefined || props.place === 0 ? session.id : `${session.id}@${props.place}`;
+  const outgoing = inPast ? undefined : props.outgoing;
+  const { rows: stable, blocks } = useStableRows(place, props.items, older === "none");
   const offline = props.offline === true;
-  const working = session.status === "busy" || session.status === "starting";
-  const problem = session.problem ?? null;
-  const waits = session.status === "message_waiting";
-  const held = useRef({ sessionId: session.id, seq: 0 });
-  if (held.current.sessionId !== session.id) {
-    held.current = { sessionId: session.id, seq: 0 };
+  const working = !inPast && (session.status === "busy" || session.status === "starting");
+  const problem = inPast ? null : (session.problem ?? null);
+  const waits = !inPast && session.status === "message_waiting";
+  const held = useRef({ sessionId: place, seq: 0 });
+  if (held.current.sessionId !== place) {
+    held.current = { sessionId: place, seq: 0 };
   }
-  if (loaded && (waits || problem !== null || session.status === "failed")) {
+  if (loaded && !inPast && (waits || problem !== null || session.status === "failed")) {
     held.current.seq = stable.at(-1)?.seq ?? 0;
   }
   const sentUpTo = !waits && problem === null && TOOK_IT.has(session.status) ? held.current.seq : 0;
@@ -1984,33 +2036,33 @@ export function ChatView(props: ChatViewProps) {
   const covered = problem !== null && (droppedKey !== null || coversStanding(openRow, problem));
   const standing = covered ? null : problem;
   const rows = useMemo(
-    () => withOutgoing(withDrafts(said, props.drafts, blocks), props.outgoing, offline),
-    [said, props.drafts, blocks, props.outgoing, offline],
+    () => withOutgoing(inPast ? said : withDrafts(said, props.drafts, blocks), outgoing, offline),
+    [said, inPast, props.drafts, blocks, outgoing, offline],
   );
   const retry = useMemo(() => (working ? retryOf(props.items) : null), [working, props.items]);
-  const sending = props.outgoing !== undefined && props.outgoing.length > 0;
-  const resting = session.status === "ready" && props.ideas === true && !sending;
+  const sending = outgoing !== undefined && outgoing.length > 0;
+  const resting = !inPast && session.status === "ready" && props.ideas === true && !sending;
   const idea = useMemo(() => (resting ? ideaOf(props.items) : null), [resting, props.items]);
-  const baseline = useEnterBaseline(session.id, loaded, rows);
+  const baseline = useEnterBaseline(place, loaded, rows);
   const log = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const frame = useRef<HTMLElement>(null);
   const stuck = useRef(true);
-  const shown = useRef(session.id);
-  const paging = useRef({ older, onLoadOlder });
+  const shown = useRef(place);
+  const paging = useRef({ older, newer, onLoadOlder, onLoadNewer });
   const pendingOlder = useRef<PendingOlder | null>(null);
   const lastFirst = useRef<string | null>(null);
   const observed = useRef(false);
   const scroll = useRef({ top: 0, viewport: 0, seen: 0 });
-  const sizes = useRef<Sizes>(freshSizes(session.id));
+  const sizes = useRef<Sizes>(freshSizes(place));
   const anchor = useRef<Anchor | null>(null);
   const opened = useRef<{ sessionId: string; keys: Map<string, boolean> }>({
-    sessionId: session.id,
+    sessionId: place,
     keys: new Map(),
   });
   const firstShown = useRef<{ sessionId: string; at: Map<string, number> } | null>(null);
   const committed = useRef<{ sessionId: string; heads: readonly Head[]; window: RowWindow | null }>({
-    sessionId: session.id,
+    sessionId: place,
     heads: [],
     window: null,
   });
@@ -2018,7 +2070,8 @@ export function ChatView(props: ChatViewProps) {
   const itemsRef = useRef(props.items);
   itemsRef.current = props.items;
   const jump = useRef<Jump | null>(null);
-  const landing = useRef<string | null>(null);
+  const landing = useRef<(Anchor & Pick<ChatTarget, "words">) | null>(null);
+  const reached = useRef<ChatTarget | null>(null);
   const pinned = useRef(false);
   const stayed = useRef(false);
   const reading = useRef(new Set<string>());
@@ -2028,19 +2081,19 @@ export function ChatView(props: ChatViewProps) {
   const watched = useRef(new Set<Element>());
   const firstKey = rows[0]?.key ?? null;
   const names = session.account?.names;
-  if (sizes.current.sessionId !== session.id) {
-    sizes.current = freshSizes(session.id);
+  if (sizes.current.sessionId !== place) {
+    sizes.current = freshSizes(place);
   }
-  if (opened.current.sessionId !== session.id) {
-    opened.current = { sessionId: session.id, keys: new Map() };
+  if (opened.current.sessionId !== place) {
+    opened.current = { sessionId: place, keys: new Map() };
   }
-  const sameSession = committed.current.sessionId === session.id;
+  const sameSession = committed.current.sessionId === place;
   const rowSizes = sizesOf(sizes.current, rows);
   const shift = sameSession ? prependedBy(rows, committed.current.heads, rowSizes) : 0;
   const moved = committed.current.heads[0]?.key !== firstKey;
   const viewport = scroll.current.viewport;
   const overscan = Math.max(MIN_OVERSCAN, viewport);
-  const following = !sameSession || stuck.current || shown.current !== session.id;
+  const following = !sameSession || stuck.current || shown.current !== place;
   const range = rowWindow(
     {
       sizes: rowSizes,
@@ -2053,7 +2106,7 @@ export function ChatView(props: ChatViewProps) {
     sameSession && !moved ? committed.current.window : null,
   );
   const live = session.status !== "stopped" && session.status !== "failed";
-  const asking = !loaded ? "open" : WORKING.has(session.status) ? "unknown" : undefined;
+  const asking = inPast ? undefined : !loaded ? "open" : WORKING.has(session.status) ? "unknown" : undefined;
   const lastSaid = asking === undefined ? -1 : lastTalk(said);
   const { onFix, onTakeBack } = props;
   const sentNow = useRef(Number.NEGATIVE_INFINITY);
@@ -2125,12 +2178,13 @@ export function ChatView(props: ChatViewProps) {
   const { onSend } = props;
   const send = useCallback(
     (text: string, files: readonly UploadedFile[]) => {
+      onLeavePast?.();
       stuck.current = true;
       jump.current = null;
       setSeeking(null);
       return onSend(text, files);
     },
-    [onSend],
+    [onSend, onLeavePast],
   );
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -2152,9 +2206,9 @@ export function ChatView(props: ChatViewProps) {
   const { onFollow } = props;
   const capture = useCallback((): void => {
     const element = log.current;
-    onFollow?.(stuck.current || (element !== null && nearEnd(element)));
+    onFollow?.(!inPast && (stuck.current || (element !== null && nearEnd(element))));
     anchor.current = element === null || stuck.current ? null : anchorOf(element, list.current);
-  }, [onFollow]);
+  }, [onFollow, inPast]);
   stay.current = (key, open) => {
     const cards = reading.current;
     if (open) {
@@ -2178,7 +2232,7 @@ export function ChatView(props: ChatViewProps) {
         cards.delete(card);
       }
     }
-    if (cards.size > 0 || !(stayed.current || nearEnd(element))) {
+    if (inPast || cards.size > 0 || !(stayed.current || nearEnd(element))) {
       return;
     }
     stayed.current = false;
@@ -2220,15 +2274,15 @@ export function ChatView(props: ChatViewProps) {
     }
   }, []);
   useLayoutEffect(() => {
-    paging.current = { older, onLoadOlder };
+    paging.current = { older, newer, onLoadOlder, onLoadNewer };
     const element = log.current;
     const pending = pendingOlder.current;
-    if (shown.current !== session.id || committed.current.sessionId !== session.id) {
+    if (shown.current !== place || committed.current.sessionId !== place) {
       anchor.current = null;
       scroll.current.seen = Number.NEGATIVE_INFINITY;
     }
     const held = hold();
-    if (element !== null && pending !== null && pending.sessionId === session.id) {
+    if (element !== null && pending !== null && pending.sessionId === place) {
       if (firstKey !== lastFirst.current) {
         pendingOlder.current = null;
         if (!held) {
@@ -2238,23 +2292,23 @@ export function ChatView(props: ChatViewProps) {
         }
       } else {
         pendingOlder.current = {
-          sessionId: session.id,
+          sessionId: place,
           height: element.scrollHeight,
           top: element.scrollTop,
         };
       }
     }
-    if (settling.current.sessionId !== session.id) {
-      settling.current = { sessionId: session.id, until: performance.now() + OPENING_MS };
+    if (settling.current.sessionId !== place) {
+      settling.current = { sessionId: place, until: performance.now() + OPENING_MS };
     }
-    const following = stuck.current || shown.current !== session.id;
+    const following = stuck.current || shown.current !== place;
     if (element !== null && following && performance.now() < settling.current.until) {
       element.scrollTop = element.scrollHeight;
       scroll.current.top = element.scrollTop;
     }
     capture();
     lastFirst.current = firstKey;
-    committed.current = { sessionId: session.id, heads: headsOf(rows, rowSizes), window: range };
+    committed.current = { sessionId: place, heads: headsOf(rows, rowSizes), window: range };
   });
   useLayoutEffect(() => {
     if (typeof ResizeObserver !== "function") {
@@ -2316,25 +2370,41 @@ export function ChatView(props: ChatViewProps) {
     pendingOlder.current = { sessionId, height: element.scrollHeight, top: element.scrollTop };
     paging.current.onLoadOlder();
   }, []);
-  const onJump = useCallback((task: ChatTask) => {
-    jump.current = { sessionId: shown.current, task, pages: JUMP_PAGES, asked: null };
-    setSeeking(task.taskId);
-    redraw();
-  }, []);
-  const onGoTo = useCallback((key: string) => {
+  const onJump = useCallback(
+    (task: ChatTask) => {
+      jump.current = { sessionId: inPast ? null : shown.current, task, pages: JUMP_PAGES, asked: null };
+      onLeavePast?.();
+      setSeeking(task.taskId);
+      redraw();
+    },
+    [inPast, onLeavePast],
+  );
+  const goToRow = useCallback((key: string, offset: number, words?: readonly string[]) => {
     stuck.current = false;
     pinned.current = true;
-    anchor.current = { key, offset: JUMP_OFFSET };
-    landing.current = key;
+    anchor.current = { key, offset };
+    landing.current = { key, offset, ...(words === undefined ? {} : { words }) };
     redraw();
   }, []);
+  const onGoTo = useCallback((key: string) => goToRow(key, JUMP_OFFSET), [goToRow]);
   useLayoutEffect(() => {
-    const landed = landing.current === null ? null : rowElement(list.current, landing.current);
+    const goal = landing.current;
+    const landed = goal === null ? null : rowElement(list.current, goal.key);
     landing.current = null;
     if (landed !== null) {
       openCard(landed);
-      anchor.current = { key: landed.dataset.key ?? "", offset: JUMP_OFFSET };
+      const offset = goal?.offset ?? JUMP_OFFSET;
+      anchor.current = { key: landed.dataset.key ?? "", offset };
       hold();
+      const found = wordsIn(landed, goal?.words ?? []);
+      const [first] = found;
+      const below =
+        first === undefined ? 0 : first.getBoundingClientRect().top - landed.getBoundingClientRect().top;
+      if (below > (log.current?.clientHeight ?? 0) / 2) {
+        anchor.current = { ...anchor.current, offset: offset - below };
+        hold();
+      }
+      markWords(found);
       capture();
       showFound(landed);
     }
@@ -2346,7 +2416,13 @@ export function ChatView(props: ChatViewProps) {
       jump.current = null;
       setSeeking(null);
     };
-    if (wanted.sessionId !== session.id) {
+    if (wanted.sessionId === null) {
+      if (inPast) {
+        return;
+      }
+      wanted.sessionId = place;
+    }
+    if (wanted.sessionId !== place) {
       finish();
       return;
     }
@@ -2356,7 +2432,7 @@ export function ChatView(props: ChatViewProps) {
       stay.current(card.key, true);
       opened.current.keys.set(card.key, true);
       anchor.current = { key: card.key, offset: JUMP_OFFSET };
-      landing.current = card.key;
+      landing.current = { key: card.key, offset: JUMP_OFFSET };
       redraw();
       return;
     }
@@ -2371,15 +2447,35 @@ export function ChatView(props: ChatViewProps) {
     }
     wanted.pages -= 1;
     wanted.asked = first;
-    askOlder(log.current, session.id);
+    askOlder(log.current, place);
   });
-  useEffect(() => {
-    if (shown.current !== session.id) {
-      shown.current = session.id;
-      stuck.current = true;
+  useLayoutEffect(() => {
+    const { target } = props;
+    if (target === undefined || target === reached.current || !loaded || rowsRef.current.length === 0) {
+      return;
+    }
+    reached.current = target;
+    const found = rowsRef.current.find((row) => row.seq === target.seq && SPOKEN.has(row.type));
+    if (found === undefined) {
+      toast.info(i18n.t("chat.found.gone"));
+    }
+    const at = found ?? rowsRef.current.findLast((row) => row.seq <= target.seq) ?? rowsRef.current[0];
+    if (at !== undefined) {
+      shown.current = place;
       stayed.current = false;
       reading.current.clear();
-      onFollow?.(true);
+      jump.current = null;
+      const quarter = (log.current?.clientHeight ?? 0) / 4;
+      goToRow(at.key, Math.max(JUMP_OFFSET, Math.min(FOUND_OFFSET, quarter)), found && target.words);
+    }
+  });
+  useEffect(() => {
+    if (shown.current !== place) {
+      shown.current = place;
+      stuck.current = !inPast;
+      stayed.current = false;
+      reading.current.clear();
+      onFollow?.(!inPast);
     }
     const element = log.current;
     if (element === null || rows.length === 0 || !stuck.current || observed.current) {
@@ -2387,7 +2483,7 @@ export function ChatView(props: ChatViewProps) {
     }
     element.scrollTop = element.scrollHeight;
     scroll.current.seen = element.scrollTop;
-  }, [session.id, rows.length, onFollow]);
+  }, [place, rows.length, onFollow, inPast]);
   useEffect(() => {
     const element = log.current;
     if (
@@ -2396,9 +2492,15 @@ export function ChatView(props: ChatViewProps) {
       older === "more" &&
       element.scrollHeight - element.clientHeight < NEAR_TOP
     ) {
-      askOlder(element, session.id);
+      askOlder(element, place);
     }
-  }, [session.id, loaded, older, askOlder]);
+  }, [place, loaded, older, askOlder]);
+  useEffect(() => {
+    const element = log.current;
+    if (element !== null && rows.length > 0 && newer === "more" && nearEnd(element, NEAR_TOP)) {
+      onLoadNewer?.();
+    }
+  }, [newer, rows.length, onLoadNewer]);
   useEffect(() => {
     const element = log.current;
     const inner = element?.firstElementChild;
@@ -2421,10 +2523,13 @@ export function ChatView(props: ChatViewProps) {
       pinned.current &&= element.scrollTop === scroll.current.seen;
       scroll.current.seen = element.scrollTop;
       if ((!stuck.current || up) && !pinned.current) {
-        stuck.current = nearEnd(element);
+        stuck.current = paging.current.newer === "none" && nearEnd(element);
         stayed.current = false;
       }
       capture();
+      if (paging.current.newer === "more" && nearEnd(element, NEAR_TOP)) {
+        paging.current.onLoadNewer?.();
+      }
       if (element.scrollTop < NEAR_TOP && paging.current.older === "more") {
         askOlder(element, shown.current);
       } else if (pendingOlder.current?.sessionId === shown.current) {
@@ -2466,9 +2571,9 @@ export function ChatView(props: ChatViewProps) {
     };
   }, [askOlder, refit, hold, capture]);
   const mounted = rows.slice(range.start, range.end);
-  const opening = !loaded || firstShown.current?.sessionId !== session.id;
-  if (firstShown.current?.sessionId !== session.id) {
-    firstShown.current = { sessionId: session.id, at: new Map() };
+  const opening = !loaded || firstShown.current?.sessionId !== place;
+  if (firstShown.current?.sessionId !== place) {
+    firstShown.current = { sessionId: place, at: new Map() };
   }
   const entered = firstShown.current.at;
   const now = performance.now();
@@ -2480,7 +2585,7 @@ export function ChatView(props: ChatViewProps) {
     }),
     [i18n],
   );
-  const unsent = new Set(props.outgoing?.map((message) => userKey(message.opId)));
+  const unsent = new Set(outgoing?.map((message) => userKey(message.opId)));
   const entering = (row: Row): boolean => {
     const known = entered.get(row.key);
     if (known !== undefined) {
@@ -2538,6 +2643,7 @@ export function ChatView(props: ChatViewProps) {
           onRename={props.onRename}
           onArchive={props.onArchive}
           {...(props.onUnread === undefined ? {} : { onUnread: props.onUnread })}
+          {...(props.onOutside === undefined ? {} : { onOutside: props.onOutside })}
           {...(props.onFork === undefined ? {} : { onFork: props.onFork })}
           {...(props.onServers === undefined || !live ? {} : { onServers: props.onServers })}
           {...(props.onChanges === undefined ? {} : { onChanges: props.onChanges })}
@@ -2587,6 +2693,11 @@ export function ChatView(props: ChatViewProps) {
                 {range.after > 0 ? <div className="log-gap" style={{ height: range.after }} /> : null}
               </>
             )}
+            {newer === "loading" ? (
+              <div className="log-older">
+                <LoaderCircle className="icon-sm spin" />
+              </div>
+            ) : null}
             <StandingProblem
               i18n={i18n}
               reason={loaded ? standing : null}
@@ -2597,7 +2708,7 @@ export function ChatView(props: ChatViewProps) {
               member={member}
               seenAt={session.checkedAt == null ? undefined : formatMoment(i18n, session.checkedAt)}
             />
-            {session.compacting ? (
+            {session.compacting && !inPast ? (
               <p className="log-thinking log-compacting">
                 <Minimize2 className="icon-sm compact-ic" />
                 <span>{i18n.t("chat.compacting")}</span>
@@ -2607,6 +2718,7 @@ export function ChatView(props: ChatViewProps) {
             <WorkingSign
               i18n={i18n}
               on={
+                working &&
                 session.status === "busy" &&
                 session.thinking === null &&
                 session.pending.size === 0 &&
@@ -2615,7 +2727,7 @@ export function ChatView(props: ChatViewProps) {
                 !movesInSight(rows)
               }
             />
-            {retry === null ? (
+            {retry === null && !inPast ? (
               <ThinkingSign
                 key={session.id}
                 i18n={i18n}
@@ -2629,6 +2741,14 @@ export function ChatView(props: ChatViewProps) {
             ) : null}
           </div>
         </div>
+        {inPast ? (
+          <div className="past-place">
+            <button type="button" className="btn btn-outline" onClick={onLeavePast}>
+              <ArrowDown className="icon-sm" />
+              {i18n.t("chat.past.leave")}
+            </button>
+          </div>
+        ) : null}
         {session.tasks.length > 0 && !session.archived ? (
           <BackgroundTray
             i18n={i18n}
