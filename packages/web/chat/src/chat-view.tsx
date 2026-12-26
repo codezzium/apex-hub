@@ -69,6 +69,7 @@ import {
   Unplug,
 } from "lucide-react";
 import {
+  type ComponentType,
   type DragEvent,
   type KeyboardEvent,
   memo,
@@ -82,6 +83,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import type { ContextPanelProps } from "./context-panel";
 import { type DraftPort, memoryDrafts, restoreDraft, sameDraft } from "./drafts";
 import { type FileActions, FileMenu } from "./file-links";
 import { FileTray } from "./file-tray";
@@ -293,6 +295,7 @@ export interface ChatViewProps {
   readonly chatWidth?: ChatWidth;
   readonly sendKey?: SendKey;
   readonly ideas?: boolean;
+  readonly contextPanel?: ComponentType<ContextPanelProps>;
   readonly accountsLoaded?: boolean;
   readonly onSettings?: () => void;
   readonly onFix?: (fix: Fix) => void;
@@ -819,7 +822,9 @@ function OptionMenus({
         <span className="pill-model" data-roomy={roomy || undefined}>
           <span className="pill-words">
             {unnamed ? null : <span className="pill-name">{modelName(current)}</span>}
-            {effort === null ? null : <span className="pill-suffix">{effortLabel(i18n, effort)}</span>}
+            {effort === null || (nameless && !late) ? null : (
+              <span className="pill-suffix">{effortLabel(i18n, effort)}</span>
+            )}
           </span>
         </span>
       </Menu>
@@ -1016,6 +1021,7 @@ const Composer = memo(function Composer({
   maxText,
   sendKey = "ctrlEnter",
   idea,
+  contextPanel,
   slashCommands,
   mentions,
   onServers,
@@ -1042,6 +1048,7 @@ const Composer = memo(function Composer({
   | "onHubCommand"
   | "onFix"
   | "onUntold"
+  | "contextPanel"
 > & { readonly idea: string | null; readonly saidBefore: () => readonly string[] }) {
   const sessionId = session.id;
   const store = composerDrafts;
@@ -1548,6 +1555,7 @@ const Composer = memo(function Composer({
             i18n={i18n}
             context={{ categories: [], ...session.context }}
             folder={session.cwd}
+            Panel={contextPanel}
             onCompact={session.compacting ? undefined : onCompact}
           >
             <ContextRing percent={session.context.percent} />
@@ -2778,6 +2786,7 @@ export function ChatView(props: ChatViewProps) {
             i18n={i18n}
             session={session}
             idea={idea}
+            {...(props.contextPanel === undefined ? {} : { contextPanel: props.contextPanel })}
             saidBefore={saidBefore}
             onSend={send}
             onInterrupt={props.onInterrupt}

@@ -1494,6 +1494,7 @@ export function LiveApp({
         chatWidth={settings.chatWidth}
         sendKey={settings.sendKey}
         ideas={settings.ideas === "on"}
+        {...(chatPanels.page === null ? {} : { contextPanel: chatPanels.page.ContextPanel })}
         accountsLoaded={hub.accounts !== null}
         onSettings={openSettings}
         onFix={onFix}

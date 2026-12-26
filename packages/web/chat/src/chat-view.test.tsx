@@ -6,6 +6,8 @@ import { PHONE, settleKit, widthOf } from "@apex-hub/web-kit/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { type ChatSession, ChatView, stabilizeRows } from "./chat-view";
+import { ContextPanel } from "./context-panel";
+import { CONTEXT_STRINGS } from "./context-strings";
 import { type DraftPort, memoryDrafts } from "./drafts";
 import { renderMarkdown } from "./markdown";
 import type { ForkFrom } from "./message-menu";
@@ -25,7 +27,7 @@ afterEach(() => {
 const i18n = (() => {
   const value = createI18n("tr");
   for (const l of LOCALES) {
-    value.add("chat", l, CHAT_STRINGS[l]);
+    value.add("chat", l, { ...CHAT_STRINGS[l], ...CONTEXT_STRINGS[l] });
     value.add(
       "problem",
       l,
@@ -153,6 +155,7 @@ function view(props: Partial<Parameters<typeof ChatView>[0]> = {}) {
       items={[]}
       loaded={true}
       older="none"
+      contextPanel={ContextPanel}
       {...handlers}
       {...props}
     />
@@ -2568,6 +2571,28 @@ describe("ChatView with live data", () => {
     expect(place()?.hasAttribute("data-roomy")).toBe(true);
     act(() => root?.render(view({ session: session({ id: "known" }) })));
     expect(place()?.hasAttribute("data-roomy")).toBe(false);
+  });
+
+  test("the effort waits for the name of a model that was picked by a short name", () => {
+    const { container } = render({
+      session: session({
+        id: "short",
+        model: "sonnet",
+        appliedModel: null,
+        appliedEffort: "medium",
+        models: [],
+      }),
+    });
+    const pill = () => container.querySelector(".prompt-bar .pill")?.textContent;
+    expect(pill()).toBe("");
+    act(() =>
+      root?.render(
+        view({
+          session: session({ id: "short", model: "sonnet", appliedModel: null, appliedEffort: "medium" }),
+        }),
+      ),
+    );
+    expect(pill()).toBe("Sonnet 5.5Orta");
   });
 
   test("names models by their version", () => {
