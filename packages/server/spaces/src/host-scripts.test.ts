@@ -372,10 +372,6 @@ sync() { echo flush >&2; }
 incus() { return "$FAKE_SYNC"; }
 id() { echo "$FAKE_GROUPS"; }
 curl() { :; }
-apt-config() { :; }
-apt-mark() { :; }
-apt-cache() { :; }
-dpkg-query() { return 1; }
 systemctl() { :; }
 `;
 
