@@ -1103,8 +1103,7 @@ const Composer = memo(function Composer({
   const recalled = useRef<Recalled | null>(null);
   const enterSends = sendKey === "enter" && !touchOnly;
   const empty = text.trim() === "" && ready === "none";
-  const [hushed, setHushed] = useState<string | null>(null);
-  const offered = text === "" && ready === "none" && idea !== hushed ? idea : null;
+  const offered = text === "" && ready === "none" ? idea : null;
   const interrupting = busy && text.trim() === "" && ready !== "ready";
   const [firstButton] = useState(interrupting);
   const [swapped, setSwapped] = useState(false);
@@ -1300,17 +1299,14 @@ const Composer = memo(function Composer({
     if (event.nativeEvent.isComposing || event.keyCode === COMPOSING) {
       return;
     }
-    if (offered !== null) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setHushed(offered);
-        return;
-      }
-      if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        event.preventDefault();
-        takeIdea();
-        return;
-      }
+    if (
+      offered !== null &&
+      event.key === "Tab" &&
+      !(event.shiftKey || event.ctrlKey || event.altKey || event.metaKey)
+    ) {
+      event.preventDefault();
+      takeIdea();
+      return;
     }
     if (mentionOpen) {
       if (event.key === "Escape") {

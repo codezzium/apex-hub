@@ -6,13 +6,14 @@ const original = {
   matchMedia: globalThis.matchMedia,
 };
 
-function stubTransition(): string[] {
+function stubTransition(ready: Promise<void> = Promise.resolve()): string[] {
   const calls: string[] = [];
   Object.defineProperty(document, "startViewTransition", {
     configurable: true,
     value: (update: () => void) => {
       calls.push("start");
       update();
+      return { ready };
     },
   });
   return calls;
@@ -45,6 +46,21 @@ describe("viewTransition", () => {
     stubReducedMotion(false);
     viewTransition(() => calls.push("update"));
     expect(calls).toEqual(["start", "update"]);
+  });
+
+  test("one that is cut short by the next is no error of the page", async () => {
+    const lost: unknown[] = [];
+    const note = (reason: unknown): void => void lost.push(reason);
+    process.on("unhandledRejection", note);
+    try {
+      stubTransition(Promise.reject(new DOMException("Transition was skipped", "AbortError")));
+      stubReducedMotion(false);
+      viewTransition(() => undefined);
+      await Bun.sleep(5);
+      expect(lost).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", note);
+    }
   });
 
   test("skips the transition when the user asks for reduced motion", () => {

@@ -42,6 +42,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { watchEscape } from "./escape";
 import { PlainTop } from "./first-steps";
 import { crumbsOf, filterFolders, isPathInput, joinPath, parentOf, recentFolders, shown } from "./folders";
 import type { PastPlace } from "./past-dialog";
@@ -166,6 +167,17 @@ export function NewSession({
     setFilter("");
     opener.current("~", false);
   }, [grantId]);
+
+  const leave = useRef(onCancel);
+  leave.current = browsing ? () => setBrowsing(false) : onCancel;
+  useEffect(
+    () =>
+      watchEscape(".ns-name", () => {
+        leave.current();
+        return true;
+      }),
+    [],
+  );
 
   const home = homes.get(grantId) ?? null;
   const resolved = cwd === "~" && home !== null ? home : cwd;

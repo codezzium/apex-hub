@@ -1392,6 +1392,20 @@ const pastScenarios = (): readonly Scenario[] => [
     after: [closePast],
   },
   {
+    name: "escape: the chat closes",
+    setup: [...askScene("say hello")],
+    act: pressEscape,
+    settleMs: 1200,
+    expect: `document.querySelector('.composer') === null && document.documentElement.scrollWidth <= innerWidth`,
+  },
+  {
+    name: "escape: only the list closes",
+    setup: [...askScene("say hello"), say("'/resume'"), send, until(pastRows("> 20"), "the list")],
+    act: pressEscape,
+    settleMs: 1200,
+    expect: `document.querySelector('.past') === null && document.querySelector('.composer') !== null && ${fits}`,
+  },
+  {
     name: "past: look in all folders",
     setup: [...askScene("say hello"), say("'/resume'"), send, until(pastRows("> 20"), "the list")],
     act: `document.querySelectorAll('.past .seg-opt')[1].click()`,
@@ -2247,7 +2261,10 @@ async function ready(page: Cdp): Promise<void> {
 
 const RESET = `(async () => {
   __answers.release();
-  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  const above = '.dialog, .diff-view, [aria-haspopup][aria-expanded="true"], [role="menu"]:not([data-closed]), [role="listbox"]:not([data-closed], .select-list)';
+  if (document.querySelector(above) !== null || document.activeElement?.matches('input') === true) {
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  }
   if (document.querySelector('.sp-rail-item') === null) document.querySelector('.topbar button')?.click();
   document.querySelector('.stools [aria-label="Aramayı kapat"]')?.click();
   if (document.querySelector('.side-on') !== null || document.querySelector('.lview-form') !== null) {

@@ -11,5 +11,5 @@ export function viewTransition(update: () => void): void {
     update();
     return;
   }
-  document.startViewTransition(update);
+  document.startViewTransition(update).ready.catch(() => undefined);
 }

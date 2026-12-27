@@ -998,6 +998,91 @@ describe("live app", () => {
     }
   });
 
+  const pressEscape = async (target: Element | null | undefined, more: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...more });
+    await act(async () => {
+      target?.dispatchEvent(event);
+      await Bun.sleep(30);
+    });
+    return event.defaultPrevented;
+  };
+
+  test("Escape closes the chat, but first what is open above it, and what was written stays", async () => {
+    history.replaceState(null, "", "#/s/a");
+    const drafts = memoryDrafts();
+    const app = await start(undefined, undefined, { drafts });
+    await app.receive({ t: "ev", topic: "sidebar", kind: "list", data: [summary("a"), summary("b")] });
+    await arrive(app, "a");
+    const menu = () => document.body.querySelector('[role="menu"]:not([data-closed])');
+    await app.click(menuOfSession(app));
+    await act(async () => Bun.sleep(30));
+    expect(menu()).not.toBeNull();
+    await pressEscape(menu());
+    expect([menu(), location.hash]).toEqual([null, "#/s/a"]);
+    await typeInto(app, "/");
+    expect(app.container.querySelector(".slash")).not.toBeNull();
+    await pressEscape(composerOf(app));
+    expect([app.container.querySelector(".slash"), location.hash]).toEqual([null, "#/s/a"]);
+    await typeInto(app, "yarım kalan");
+    for (const more of [{ repeat: true }, { isComposing: true }, { shiftKey: true }, { ctrlKey: true }]) {
+      await pressEscape(composerOf(app), more);
+      expect([more, location.hash]).toEqual([more, "#/s/a"]);
+    }
+    expect(await pressEscape(composerOf(app))).toBe(true);
+    expect([location.hash, chatTitle(app)]).toEqual(["", undefined]);
+    expect(app.container.querySelector(".notice-view")).not.toBeNull();
+    expect(await pressEscape(document.body)).toBe(false);
+    await app.click(linkOf(app, "Oturum a"));
+    expect(composerOf(app).value).toBe("yarım kalan");
+    expect(await pressEscape(document.body)).toBe(true);
+    expect(location.hash).toBe("");
+    expect(
+      app
+        .socket()
+        .frames("req")
+        .some(({ op }) => op === "sessions.interrupt" || op === "sessions.stop"),
+    ).toBe(false);
+  });
+
+  test("Escape in another field stays with that field, and on the new session page it cancels", async () => {
+    history.replaceState(null, "", "#/s/a");
+    const app = await start();
+    await app.receive({ t: "ev", topic: "sidebar", kind: "list", data: [summary("a")] });
+    await arrive(app, "a");
+    await act(async () => {
+      app.container
+        .querySelector(".topbar-title")
+        ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    const field = () => app.container.querySelector(".topbar-title-input");
+    expect(field()).not.toBeNull();
+    await pressEscape(field());
+    expect([field(), location.hash]).toEqual([null, "#/s/a"]);
+    await app.reply("sessions.grants", [
+      {
+        id: "g1",
+        spaceId: "sp1",
+        machineName: "dev-box",
+        osUser: "dev",
+        claudeVersion: "2.1.346",
+        checkedAt: 1,
+      },
+    ]);
+    await act(async () => Bun.sleep(30));
+    history.replaceState(null, "", "/");
+    await act(async () => Bun.sleep(30));
+    await app.click(app.container.querySelector(".side-new"));
+    const card = () => app.container.querySelector(".ns-card");
+    expect(card()).not.toBeNull();
+    await app.click(app.container.querySelector(".ns-change"));
+    expect(app.container.querySelector(".ns-browser")).not.toBeNull();
+    await pressEscape(document.body);
+    expect([app.container.querySelector(".ns-browser"), card() === null]).toEqual([null, false]);
+    await pickFrom(app, app.container.querySelector(".ns-card .select-trigger"), "dev-box");
+    await pressEscape(app.container.querySelector(".ns-name"));
+    expect(card()).toBeNull();
+  });
+
   test("with room beside the chat the changed files stay open there, for every session, until they are closed", async () => {
     const real = window.matchMedia;
     let room = true;
@@ -1047,6 +1132,15 @@ describe("live app", () => {
       await goBackTo("#/s/b");
       expect((await answer("b.ts")).args).toEqual({ sessionId: "b" });
       expect([chatTitle(app), files()]).toEqual(["Oturum b", ["b.ts"]]);
+      act(() => {
+        side()
+          ?.querySelector(".changes-file")
+          ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      expect([side(), chatTitle(app), prefs.changes()]).toEqual([null, "Oturum b", false]);
+      await app.click(button());
+      await answer("b.ts");
+      expect(files()).toEqual(["b.ts"]);
       await app.receive({
         t: "ev",
         topic: "sidebar",

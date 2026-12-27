@@ -128,7 +128,7 @@ export const ChangesDock = memo(function ChangesDock({
         <Tip label={i18n.t("chat.worktree.close")}>
           <button
             type="button"
-            className="btn btn-ghost btn-icon"
+            className="btn btn-ghost btn-icon changes-close"
             aria-label={i18n.t("chat.worktree.close")}
             onClick={close}
           >

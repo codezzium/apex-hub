@@ -1156,6 +1156,17 @@ export function LiveApp({
     [],
   );
 
+  const leave = useRef<() => boolean>(() => false);
+  leave.current = () => {
+    if (covered) {
+      toggleSidebar();
+    } else if (currentId !== null) {
+      go({ kind: "none" });
+    }
+    return covered || currentId !== null;
+  };
+  useEffect(() => later?.watchChatEscape(() => leave.current()), [later]);
+
   const selectSession = useCallback((id: string) => go({ kind: "session", id }), [go]);
   const startNew = useCallback(() => go({ kind: "new" }), [go]);
   const prefetchSession = useCallback((id: string) => store.open(id), [store]);

@@ -1,3 +1,4 @@
+export { watchChatEscape } from "./escape";
 export { LATER_STRINGS } from "./later-strings";
 export { NewSession } from "./new-session";
 export { PastDialog } from "./past-dialog";

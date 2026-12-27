@@ -1879,8 +1879,6 @@ describe("ChatView with live data", () => {
     const take = () => container.querySelector<HTMLButtonElement>(".idea-take");
     expect(area()?.placeholder).toBe("testleri çalıştır");
     expect(take()?.getAttribute("aria-label")).toBe("Öneriyi kutuya yaz: testleri çalıştır");
-    press(area(), "Escape");
-    expect([area()?.placeholder.startsWith("Claude'a yaz"), take()]).toEqual([true, null]);
     const again = { items: [...items, suggested("commit et")], ideas: true };
     act(() => root?.render(view({ ...again, session: session({ id: "idea-1" }) })));
     expect(area()?.placeholder).toBe("commit et");
