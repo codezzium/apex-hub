@@ -21,6 +21,7 @@ import {
   type Fix,
   type ForkFrom,
   type HubSlashCommand,
+  type KeptChanges,
   type MachineFilePort,
   type McpPort,
   type OlderState,
@@ -40,6 +41,7 @@ import {
   toast,
   toastProblem,
   useNarrow,
+  useRoomy,
   viewTransition,
   withSign,
 } from "@apex-hub/web-kit";
@@ -836,11 +838,20 @@ export function LiveApp({
       openPanel({ sessionId: currentId, kind: "servers", port: asks.mcp(currentId) });
     }
   }, [asks, currentId, openPanel]);
-  const onChanges = useCallback(() => {
-    if (currentId !== null && asks !== undefined) {
-      openPanel({ sessionId: currentId, kind: "changes", port: asks.worktree(currentId) });
+  const roomy = useRoomy();
+  const [docked, setDocked] = useState(() => prefs.changes());
+  useEffect(() => prefs.setChanges(docked), [prefs, docked]);
+  const [trees] = useState(() => new Map<string, KeptChanges>());
+  const worktree = useMemo(
+    () => (currentId === null || asks === undefined ? null : asks.worktree(currentId)),
+    [asks, currentId],
+  );
+  const toggleDock = useCallback(() => viewTransition(() => flushSync(() => setDocked((open) => !open))), []);
+  const openChanges = useCallback(() => {
+    if (currentId !== null && worktree !== null) {
+      openPanel({ sessionId: currentId, kind: "changes", port: worktree });
     }
-  }, [asks, currentId, openPanel]);
+  }, [worktree, currentId, openPanel]);
   const download = useCallback(
     async (sessionId: string, path: string): Promise<void> => {
       const name = path.slice(path.lastIndexOf("/") + 1);
@@ -1034,34 +1045,32 @@ export function LiveApp({
     },
     [act, currentId],
   );
-  const onOutside = useCallback(async (): Promise<void> => {
-    if (currentId === null) {
+  const joined = hub.status === "live";
+  useEffect(() => {
+    if (currentId === null || !joined) {
       return;
     }
-    const { t } = said.current;
+    const look = (): void => store.lookOutside(currentId);
+    look();
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [store, currentId, joined]);
+  const takeOutside = useCallback(async (): Promise<void> => {
+    const panels = latest.current.panels.page;
+    if (currentId === null || panels === null) {
+      return;
+    }
     try {
-      const { messages, working, older, apart } = await withSign(store.takeOutside(currentId), () => {
-        const sign = toast.loading(t("app.outside.running"));
+      const taken = await withSign(store.takeOutside(currentId), () => {
+        const sign = toast.loading(said.current.t("chat.outside.running"));
         return () => toast.dismiss(sign);
       });
-      const more = working
-        ? t("app.outside.working")
-        : older
-          ? t("app.outside.older")
-          : apart > 0
-            ? t("app.outside.apart", { n: apart })
-            : undefined;
-      if (messages > 0) {
-        toast.success(t(messages === 1 ? "app.outside.got.one" : "app.outside.got.other", { n: messages }), {
-          ...(more === undefined ? {} : { description: more }),
-        });
-      } else {
-        toast.info(t("app.outside.none"), { ...(more === undefined ? {} : { description: more }) });
-      }
+      panels.tellTaken(said.current, taken);
     } catch (error) {
       refused("outside")(error);
     }
   }, [store, currentId, refused]);
+  const onOutside = useCallback(() => withPage("panels", () => void takeOutside()), [withPage, takeOutside]);
   const onUnread = useCallback(() => {
     if (currentId !== null) {
       store.markUnread(currentId).catch(refused("unread"));
@@ -1287,6 +1296,7 @@ export function LiveApp({
           ),
     [summary, feedState, pending, thinking, untitled, account, models, named, chatGrant, member, limits],
   );
+  const outsideSeen = (feedState ?? summary?.state)?.outside;
   const catalogKey = `${mode}|${active ?? ""}|${state?.modelsAt ?? ""}|${state?.appliedModel ?? ""}`;
   useEffect(() => {
     if (currentId !== null && live) {
@@ -1334,6 +1344,7 @@ export function LiveApp({
       </Tip>
     );
   let main: ReactNode;
+  let dock: ReactNode = null;
   if (view.kind === "admin" && admin !== undefined && isAdmin) {
     main =
       AdminPage === undefined ? (
@@ -1449,6 +1460,29 @@ export function LiveApp({
         />
       );
   } else if (session !== null) {
+    const dockable = roomy && worktree !== null && session.readOnly !== true;
+    if (dockable && docked) {
+      dock = (
+        <aside
+          className="changes-side"
+          aria-label={i18n.t("chat.session.changes")}
+          aria-busy={chatPanels.page === null || undefined}
+        >
+          {chatPanels.page === null ? null : (
+            <chatPanels.page.ChangesDock
+              key={currentId}
+              i18n={i18n}
+              port={worktree}
+              sessionId={session.id}
+              kept={trees}
+              items={feed?.loaded === true ? feed.items : null}
+              asking={status === "waiting_answer"}
+              onClose={toggleDock}
+            />
+          )}
+        </aside>
+      );
+    }
     main = (
       <ChatView
         i18n={i18n}
@@ -1484,9 +1518,21 @@ export function LiveApp({
         onArchive={onArchive}
         onUnread={onUnread}
         onOutside={onOutside}
+        outside={
+          outsideSeen === undefined || chatPanels.page === null ? null : (
+            <chatPanels.page.OutsideCard
+              key={`outside ${currentId}`}
+              i18n={i18n}
+              seen={outsideSeen}
+              onTake={takeOutside}
+            />
+          )
+        }
         onFork={onFork}
         onSendNow={onSendNow}
-        {...(asks === undefined ? {} : { mentions: asks, outputs: asks, onServers, onChanges, onRewind })}
+        {...(asks === undefined ? {} : { mentions: asks, outputs: asks, onServers, onRewind })}
+        {...(worktree === null ? {} : { onChanges: dockable ? toggleDock : openChanges })}
+        {...(dockable ? { changesOpen: docked } : {})}
         {...(fileActions === undefined ? {} : { fileActions })}
         onFollow={onFollow}
         onDelete={onDelete}
@@ -1494,7 +1540,9 @@ export function LiveApp({
         chatWidth={settings.chatWidth}
         sendKey={settings.sendKey}
         ideas={settings.ideas === "on"}
-        {...(chatPanels.page === null ? {} : { contextPanel: chatPanels.page.ContextPanel })}
+        {...(chatPanels.page === null
+          ? {}
+          : { contextPanel: chatPanels.page.ContextPanel, outputView: chatPanels.page.TaskOutputView })}
         accountsLoaded={hub.accounts !== null}
         onSettings={openSettings}
         onFix={onFix}
@@ -1630,6 +1678,7 @@ export function LiveApp({
             sidebar
           )
         }
+        aside={dock}
       >
         {main}
       </Workspace>

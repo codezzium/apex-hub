@@ -54,7 +54,46 @@ const added = (path: string, count: number): string =>
 const NO_FILE = "000000";
 const FILE = "100644";
 
-export function worktreeAnswer(): string {
+const REPOS: Readonly<Record<string, readonly string[]>> = {
+  "/home/dev/projects": ["api", "infra", "landing-page", "shop"],
+};
+const API = [
+  "1 M. N... 100644 100644 100644 @ @ README.md",
+  "1 A. N... 000000 100644 100644 @ @ app/orders/routes.py",
+  "1 .M N... 100644 100644 100644 @ @ app/settings.py",
+  "u UU N... 100644 100644 100644 100644 @ @ @ app/orders/models.py",
+  "? notes.txt",
+].map((record) => record.replaceAll("@", HASH));
+const API_NUMBERS = [
+  "2\t1\tREADME.md",
+  "24\t0\tapp/orders/routes.py",
+  "1\t1\tapp/settings.py",
+  "6\t0\tapp/orders/models.py",
+];
+
+export function reposAnswer(folder: string): string {
+  return ["", "/apex-repos", "ok", ...(REPOS[folder] ?? []), "/0", "/end", ""].join("\0");
+}
+
+export function worktreeAnswer(folder: string): string {
+  const name = folder.slice(folder.lastIndexOf("/") + 1);
+  const said = (...fields: string[]): string => ["", "/apex-worktree", ...fields, "/end", ""].join("\0");
+  if (REPOS[folder] !== undefined) {
+    return said("none");
+  }
+  if (name === "infra") {
+    return said("owner");
+  }
+  if (name === "landing-page") {
+    return said("ok", "", "main", "/0/0", "/0/0", "");
+  }
+  if (name === "api") {
+    return said("ok", "", "orders-on-postgres", ...API, "/0/0", ...API_NUMBERS, "/0/0", "./notes.txt\x003\n");
+  }
+  return shopAnswer();
+}
+
+function shopAnswer(): string {
   const records = TRACKED.map(([path, letter]) => {
     const before = letter === "A" ? NO_FILE : FILE;
     const now = letter === "D" ? NO_FILE : FILE;
@@ -78,7 +117,19 @@ export function worktreeAnswer(): string {
   ].join("\0");
 }
 
-export function patchAnswer(path: string): string {
+const wholeTotal = (): string => {
+  const rows = (from: number, to: number, shift = 0): string =>
+    Array.from({ length: to - from + 1 }, (_, at) => `   // line ${from + at + shift} of the cart`).join(
+      "\n",
+    );
+  const change = (PATCHES["src/cart/total.ts"] ?? "").split("\n").slice(4, -1);
+  return `@@ -1,240 +1,244 @@\n${rows(1, 97)}\n${change.join("\n")}\n${rows(105, 180)}\n-  return cents(sum, 2);\n+  return cents(sum, 0);\n${rows(182, 240)}\n`;
+};
+
+export function patchAnswer([folder = "", path = "", , context = ""]: readonly string[]): string {
+  if (path === "src/cart/total.ts" && context !== "" && folder.endsWith("/shop")) {
+    return `/apex-patch\0${wholeTotal()}\0\u0030\0/end\0`;
+  }
   const fresh = FRESH.find(([name]) => name === path);
   const patch = PATCHES[path] ?? (fresh === undefined ? removed(path, 24) : added(path, fresh[1]));
   return `/apex-patch\0${patch}\0\u0030\0/end\0`;

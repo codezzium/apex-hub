@@ -27,6 +27,7 @@ import {
   ContextUsageSchema,
   type ErrorDetail,
   type FileMode,
+  type OutsideSeen,
   PERMISSION_MODES,
   type QuickQuestion,
   SESSION_STATUSES,
@@ -78,6 +79,7 @@ export interface SessionState {
   readonly asked: string;
   readonly said: string;
   readonly problem?: ErrorDetail;
+  readonly outside?: OutsideSeen;
 }
 
 export interface StatePatch {
@@ -130,6 +132,7 @@ export interface Projections {
   get(sessionId: string): SessionState | null;
   statusOf(sessionId: string): StoredStatus | null;
   setProblem(sessionId: string, problem: ErrorDetail | null): boolean;
+  setOutside(sessionId: string, seen: OutsideSeen | null): boolean;
   setWaiting(sessionId: string, waiting: boolean): boolean;
   isWaiting(sessionId: string): boolean;
   patch(sessionId: string, patch: StatePatch): SessionState;
@@ -470,14 +473,17 @@ export function createProjections(db: Database, now: () => number): Projections 
     return row;
   };
   const problems = new Map<string, ErrorDetail>();
+  const outsides = new Map<string, OutsideSeen>();
   const waits = new Set<string>();
   const shown = (row: Row): SessionState => {
     const problem = problems.get(row.session_id);
+    const outside = outsides.get(row.session_id);
     const state = toState(row, now());
     return {
       ...state,
       ...(waits.has(row.session_id) && WAITS_IN.has(row.status) ? { status: "message_waiting" } : {}),
       ...(problem === undefined ? {} : { problem }),
+      ...(outside === undefined ? {} : { outside }),
     };
   };
   const get = (sessionId: string): SessionState | null => {
@@ -593,6 +599,14 @@ export function createProjections(db: Database, now: () => number): Projections 
       }
       return true;
     },
+    setOutside(sessionId, seen) {
+      const before = outsides.get(sessionId);
+      if (seen === null) {
+        return outsides.delete(sessionId);
+      }
+      outsides.set(sessionId, seen);
+      return before?.messages !== seen.messages || before.working !== seen.working;
+    },
     setProblem(sessionId, problem) {
       const before = problems.get(sessionId);
       if (problem === null) {
@@ -673,6 +687,7 @@ export function createProjections(db: Database, now: () => number): Projections 
     remove(sessionId) {
       parsedActivity.delete(sessionId);
       problems.delete(sessionId);
+      outsides.delete(sessionId);
       waits.delete(sessionId);
       remove.run(sessionId);
     },

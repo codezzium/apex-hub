@@ -7,10 +7,11 @@ const HUNK = /^@@ -(\d{1,9})(?:,(\d{1,9}))? \+(\d{1,9})(?:,(\d{1,9}))? @@/;
 const UNSEEN = /(?!\t)[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu;
 const DELETE = 127;
 
-interface Line {
+export interface PatchLine {
   readonly sign: ChangeSign;
   readonly text: string;
-  readonly place: string;
+  readonly before: number;
+  readonly after: number;
   readonly hunk: number;
   readonly unended: boolean;
 }
@@ -20,7 +21,7 @@ function signOf(row: string): ChangeSign | null {
   return sign === " " || sign === "-" || sign === "+" ? sign : null;
 }
 
-function* linesOf(patch: string): Generator<Line> {
+export function* patchLines(patch: string): Generator<PatchLine> {
   const rows = patch.replace(/\n$/, "").split("\n");
   let hunk = 0;
   let before = 0;
@@ -40,8 +41,8 @@ function* linesOf(patch: string): Generator<Line> {
       }
       continue;
     }
-    const place = String(sign === "-" ? before : after);
-    yield { sign, text: row.slice(1), place, hunk, unended: rows[at + 1]?.startsWith("\\") === true };
+    const unended = rows[at + 1]?.startsWith("\\") === true;
+    yield { sign, text: row.slice(1), before, after, hunk, unended };
     if (sign !== "+") {
       before++;
       oldLeft--;
@@ -62,15 +63,22 @@ export function shownPath(path: string): string {
   return path.replace(/\t/g, "\u2409").replace(UNSEEN, visible);
 }
 
-function textOf(line: string): string {
+export function shownLine(line: string): string {
   const over = line.length - LINE_CHARS;
   return line.slice(0, LINE_CHARS).replace(UNSEEN, visible) + (over > 0 ? `… (+${over})` : "");
 }
 
-function runsOf(lines: readonly Line[]): readonly ChangedRun[] {
-  const runs: { at: number; sign: ChangeSign; margin: string; text: string }[] = [];
-  const wide = Math.max(...lines.map(({ place }) => place.length));
+export function withoutReturns(lines: readonly PatchLine[]): readonly string[] {
   const returns = lines.every(({ text, unended }) => unended || text.endsWith("\r"));
+  return lines.map(({ text, unended }) => shownLine(returns && !unended ? text.slice(0, -1) : text));
+}
+
+const placeOf = ({ sign, before, after }: PatchLine): string => String(sign === "-" ? before : after);
+
+function runsOf(lines: readonly PatchLine[]): readonly ChangedRun[] {
+  const runs: { at: number; sign: ChangeSign; margin: string; text: string }[] = [];
+  const wide = Math.max(...lines.map((line) => placeOf(line).length));
+  const texts = withoutReturns(lines);
   const add = (at: number, sign: ChangeSign, place: string, text: string): void => {
     const margin = `${place.padStart(wide)} ${sign}`;
     const run = runs.at(-1);
@@ -81,20 +89,20 @@ function runsOf(lines: readonly Line[]): readonly ChangedRun[] {
       runs.push({ at, sign, margin, text });
     }
   };
-  for (const [index, { sign, text, place, hunk, unended }] of lines.entries()) {
-    if (hunk !== (lines[index - 1]?.hunk ?? hunk)) {
+  for (const [index, line] of lines.entries()) {
+    if (line.hunk !== (lines[index - 1]?.hunk ?? line.hunk)) {
       add(2 * index, " ", "…", "");
     }
-    add(2 * index + 1, sign, place, textOf(returns && !unended ? text.slice(0, -1) : text));
+    add(2 * index + 1, line.sign, placeOf(line), texts[index] ?? "");
   }
   return runs;
 }
 
 export function parseUnifiedPatch(patch: string): Changes | null {
-  const drawn: Line[] = [];
+  const drawn: PatchLine[] = [];
   const count = { " ": 0, "-": 0, "+": 0 };
   let total = 0;
-  for (const line of linesOf(patch)) {
+  for (const line of patchLines(patch)) {
     count[line.sign]++;
     total++;
     if (total <= DRAWN_LINES) {

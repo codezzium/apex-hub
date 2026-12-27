@@ -9,7 +9,7 @@ import {
   McpSignInSchema,
   RewindSchema,
   TaskOutputSchema,
-  WorktreeSchema,
+  WorkspaceSchema,
 } from "@apex-hub/protocol";
 import type { McpPort, MentionPort, RewindPort, TaskOutputPort, WorktreePort } from "@apex-hub/web-chat";
 import type { SyncClient } from "@apex-hub/web-sync";
@@ -49,8 +49,8 @@ export function claudeAsks(sync: Pick<SyncClient, "request">, newId: () => strin
       rewind: async (mark) => RewindSchema.parse(await act("rewind", { sessionId, messageId, mark })),
     }),
     worktree: (sessionId) => ({
-      list: async () => WorktreeSchema.parse(await ask("worktree", { sessionId })),
-      patch: async (path, from) => FilePatchSchema.parse(await ask("patch", { sessionId, path, from })),
+      list: async () => WorkspaceSchema.parse(await ask("worktree", { sessionId })),
+      patch: async (asked) => FilePatchSchema.parse(await ask("patch", { sessionId, ...asked })),
     }),
     look: async (sessionId, path) => MachineFileViewSchema.parse(await file("look", sessionId, path)),
     offer: async (sessionId, path) => MachineFileSchema.parse(await file("offer", sessionId, path)),

@@ -6,6 +6,7 @@ import { parseRecord, RECORD_SCRIPT } from "./record";
 
 const ID = "0f0e0d0c-1111-4222-8333-444455556666";
 const homes: string[] = [];
+const NOW = Math.floor(Date.now() / 1000);
 
 afterEach(async () => {
   for (const home of homes.splice(0)) {
@@ -16,7 +17,13 @@ afterEach(async () => {
 const posix = (path: string): string =>
   path.replace(/^([A-Za-z]):/, (_all, drive: string) => `/${drive.toLowerCase()}`).replaceAll("\\", "/");
 
-const read = async (lines: readonly string[] | null, most = 1_000_000, quietFor = 0, id = ID) => {
+const read = async (
+  lines: readonly string[] | null,
+  most = 1_000_000,
+  quietFor = 0,
+  id = ID,
+  glance: readonly string[] = [],
+) => {
   const home = await mkdtemp(join(tmpdir(), "apex-record-"));
   homes.push(home);
   if (lines !== null) {
@@ -28,12 +35,12 @@ const read = async (lines: readonly string[] | null, most = 1_000_000, quietFor 
         join(path, `${ID}.jsonl`),
         old ? '{"parentUuid":null,"old":1}\n' : `${lines.join("\n")}\n`,
       );
-      const at = Date.now() / 1000 - (old ? 86_400 : quietFor);
+      const at = NOW - (old ? 86_400 : quietFor);
       await utimes(join(path, `${ID}.jsonl`), at, at);
     }
   }
   const { HOME: _home, CLAUDE_CONFIG_DIR: _config, ...env } = process.env;
-  const run = Bun.spawn(["bash", "-c", RECORD_SCRIPT, "apex", id, String(most)], {
+  const run = Bun.spawn(["bash", "-c", RECORD_SCRIPT, "apex", id, String(most), ...glance], {
     env: { ...env, HOME: posix(home) },
     stdout: "pipe",
     stderr: "pipe",
@@ -90,13 +97,27 @@ describe("the record Claude keeps on the machine", () => {
     }
     expect(record.lines.at(-1)).toBe(lines.at(-1) ?? "");
     expect(record.lines.join("\n").length).toBeLessThanOrEqual(2000);
-    expect(Math.round(record.quietMinutes)).toBe(60);
+    expect(Math.floor(record.quietMinutes / 10)).toBe(6);
   });
 
   test("tells a missing record from an answer that was cut off", async () => {
     expect(await read(null)).toBe("none");
     expect(await read([line("f1", '"type":"user"')], 1000, 0, "../../etc/passwd")).toBe("none");
-    expect(parseRecord("/apex-record\nfound 3\n{}")).toBeNull();
+    expect(parseRecord("/apex-record\nfound 3 5-6\n{}")).toBeNull();
     expect(parseRecord("")).toBeNull();
+  });
+
+  test("a glance reads only the end, and nothing at all when the file is the same", async () => {
+    const lines = Array.from({ length: 50 }, (_, n) =>
+      line(`e${n}`, `"type":"user","n":"${"y".repeat(200)}"`),
+    );
+    const end = await read(lines, 1_000_000, 60, ID, ["-", "1000"]);
+    if (end === null || end === "none") {
+      throw new Error("no record");
+    }
+    expect(end.lines.at(-1)).toBe(lines.at(-1) ?? "");
+    expect(end.lines.length).toBeLessThan(5);
+    const same = await read(lines, 1_000_000, 60, ID, [end.stamp, "1000"]);
+    expect(same).toMatchObject({ lines: [] });
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { refuse } from "@apex-hub/protocol";
 import type { Grant } from "@apex-hub/server-fleet";
 import type { StoredStatus } from "@apex-hub/server-projections";
+import { stubTransport } from "../../../machine/ssh/src/testing";
 import { createAsks } from "./asks";
 
 const GRANT: Grant = {
@@ -121,5 +122,57 @@ describe("taking files back", () => {
     expect(await Promise.all([restore(), restore()])).toEqual(["restored", "rewind_nothing"]);
     expect(done.filter((step) => step === "act")).toHaveLength(1);
     expect(notes).toEqual([{ messageId: "m_1", files: 2 }]);
+  });
+});
+
+describe("the changes of one file", () => {
+  function machine(answers: (args: readonly string[]) => string) {
+    const asked: string[][] = [];
+    const transport = stubTransport({
+      exec: async (command) => {
+        const args = [...command.slice(command.lastIndexOf("' apex ") + 7).matchAll(/'([^']*)'/g)].map(
+          ([, text = ""]) => text,
+        );
+        asked.push(args);
+        return { code: 0, signal: null, lost: false, stdout: answers(args), stderr: "" };
+      },
+    });
+    const asks = createAsks({
+      runs: { question: async () => ({}), note: () => undefined, sawServers: () => undefined },
+      fleet: { transportFor: () => transport },
+      projections: { statusOf: () => "ready" },
+    });
+    return { asks, asked };
+  }
+  const patch = (text: string, code = 0) => `/apex-patch\0${text}\0${String(code)}\0/end\0`;
+  const FILE = { repo: "", path: "src/a.ts", from: null, whole: false };
+
+  test("is read in the repository it is in, and never outside the folder", async () => {
+    const { asks, asked } = machine(() => patch("@@"));
+    expect((await asks.patch(PLACE, FILE)).patch).toBe("@@");
+    await asks.patch(PLACE, { ...FILE, repo: "api", from: "src/old.ts" });
+    await asks.patch({ ...PLACE, cwd: "~" }, { ...FILE, repo: "api" });
+    expect(asked).toEqual([
+      ["/srv/shop", "src/a.ts", "", ""],
+      ["/srv/shop/api", "src/a.ts", "src/old.ts", ""],
+      ["~/api", "src/a.ts", "", ""],
+    ]);
+    for (const repo of ["..", ".", "a/b", "/etc", "../x", "a\nb"]) {
+      const refused = await asks.patch(PLACE, { ...FILE, repo }).catch((error) => error.detail.problem);
+      expect(refused).toBe("path_bad");
+    }
+    expect(asked).toHaveLength(3);
+  });
+
+  test("comes with the whole file around it, or without when that is too much", async () => {
+    const small = machine(() => patch("whole"));
+    expect((await small.asks.patch(PLACE, { ...FILE, whole: true })).patch).toBe("whole");
+    expect(small.asked.map((args) => args[3])).toEqual(["1000000"]);
+    const large = machine((args) => (args[3] === "" ? patch("part") : patch("cut", 1)));
+    expect(await large.asks.patch(PLACE, { ...FILE, whole: true })).toMatchObject({
+      patch: "part",
+      cut: false,
+    });
+    expect(large.asked).toHaveLength(2);
   });
 });

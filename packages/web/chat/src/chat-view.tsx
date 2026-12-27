@@ -63,6 +63,7 @@ import {
   Repeat,
   Server,
   Settings,
+  Sparkles,
   Square,
   SquareTerminal,
   Trash2,
@@ -73,6 +74,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   memo,
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -149,7 +151,7 @@ import {
   slashQuery,
   useClaudeCommands,
 } from "./slash-menu";
-import type { TaskOutputPort } from "./task-output";
+import type { TaskOutputPort, TaskOutputProps } from "./task-output";
 import { type ChatLimits, ContextCard, LimitsCard, levelOfShare } from "./use-cards";
 
 export type ChatStatus =
@@ -287,6 +289,7 @@ export interface ChatViewProps {
   readonly onArchive: (archived: boolean) => void;
   readonly onUnread?: () => void;
   readonly onOutside?: () => void;
+  readonly outside?: ReactNode;
   readonly onFork?: (from?: ForkFrom) => void | Promise<void>;
   readonly onRewind?: (messageId: string, text: string) => void;
   readonly onFollow?: (atBottom: boolean) => void;
@@ -302,9 +305,11 @@ export interface ChatViewProps {
   readonly slashCommands?: SlashCommandsPort;
   readonly mentions?: MentionPort;
   readonly outputs?: TaskOutputPort;
+  readonly outputView?: ComponentType<TaskOutputProps>;
   readonly fileActions?: FileActions;
   readonly onServers?: () => void;
   readonly onChanges?: () => void;
+  readonly changesOpen?: boolean;
   readonly onHubCommand?: (name: HubSlashCommand, args: string) => void;
 }
 
@@ -382,6 +387,7 @@ const TopBar = memo(function TopBar({
   onFork,
   onServers,
   onChanges,
+  changesOpen,
   onDelete,
   onSettings,
 }: Pick<
@@ -398,6 +404,7 @@ const TopBar = memo(function TopBar({
   | "onFork"
   | "onServers"
   | "onChanges"
+  | "changesOpen"
   | "onDelete"
   | "onSettings"
 >) {
@@ -410,7 +417,7 @@ const TopBar = memo(function TopBar({
   }
   const running = session.status !== "stopped" && session.status !== "failed";
   const claude: MenuItem[] = [
-    ...(onChanges === undefined || session.readOnly === true
+    ...(onChanges === undefined || changesOpen !== undefined || session.readOnly === true
       ? []
       : [
           {
@@ -603,6 +610,19 @@ const TopBar = memo(function TopBar({
             {i18n.t("chat.stop")}
           </button>
         ) : null}
+        {changesOpen === undefined ? null : (
+          <Tip label={i18n.t("chat.session.changes")}>
+            <button
+              aria-label={i18n.t("chat.session.changes")}
+              aria-expanded={changesOpen}
+              type="button"
+              className="btn btn-ghost btn-icon topbar-changes"
+              onClick={onChanges}
+            >
+              <PanelLeft className="icon" />
+            </button>
+          </Tip>
+        )}
       </div>
     </header>
   );
@@ -1436,7 +1456,7 @@ const Composer = memo(function Composer({
                   : "chat.placeholder",
             )
           }
-          data-idea={offered === null ? undefined : ""}
+          data-idea={offered === null ? undefined : touchOnly ? "touch" : "key"}
           onChange={({ target: { value, selectionEnd } }) => {
             setTyped(true);
             setCaret(selectionEnd);
@@ -1461,7 +1481,17 @@ const Composer = memo(function Composer({
             }
           }}
         />
-        {offered === null ? null : (
+        {offered === null ? null : touchOnly ? (
+          <button
+            type="button"
+            className="btn btn-outline idea-use"
+            aria-label={i18n.t("chat.idea.takeNamed", { text: offered })}
+            onClick={takeIdea}
+          >
+            <Sparkles className="icon-sm" />
+            {i18n.t("chat.idea.touch")}
+          </button>
+        ) : (
           <Tip label={i18n.t("chat.idea.take")}>
             <button
               type="button"
@@ -1469,7 +1499,7 @@ const Composer = memo(function Composer({
               aria-label={i18n.t("chat.idea.takeNamed", { text: offered })}
               onClick={takeIdea}
             >
-              {i18n.t(touchOnly ? "chat.idea.touch" : "chat.idea.key")}
+              {i18n.t("chat.idea.key")}
             </button>
           </Tip>
         )}
@@ -1633,6 +1663,9 @@ function sameRow(a: Row, b: Row): boolean {
   }
   if (a.type === "user" && b.type === "user") {
     return a.state === b.state && a.untaken === b.untaken;
+  }
+  if (a.type === "notice" && b.type === "notice" && a.subtype === "peer_held") {
+    return a.data === b.data;
   }
   if (a.type === "result" && b.type === "result") {
     return a.costUsd === b.costUsd;
@@ -2087,6 +2120,7 @@ export function ChatView(props: ChatViewProps) {
   const [seeking, setSeeking] = useState<string | null>(null);
   const sizer = useRef<ResizeObserver | null>(null);
   const watched = useRef(new Set<Element>());
+  const measuredIn = useRef(place);
   const firstKey = rows[0]?.key ?? null;
   const names = session.account?.names;
   if (sizes.current.sessionId !== place) {
@@ -2157,7 +2191,10 @@ export function ChatView(props: ChatViewProps) {
       onFork,
       onRewind,
       onBackground,
-      outputs: props.outputs === undefined ? undefined : { port: props.outputs, sessionId: session.id },
+      outputs:
+        props.outputs === undefined || props.outputView === undefined
+          ? undefined
+          : { port: props.outputs, sessionId: session.id, View: props.outputView },
       member,
       agentSteps: (card: ToolRow) => agentSteps(itemsRef.current, card),
       stepOutput: (card: ToolRow, stepId: string) => stepOutput(itemsRef.current, card, stepId),
@@ -2176,6 +2213,7 @@ export function ChatView(props: ChatViewProps) {
       onRewind,
       onBackground,
       props.outputs,
+      props.outputView,
       session.id,
       member,
       names,
@@ -2360,6 +2398,13 @@ export function ChatView(props: ChatViewProps) {
     const observer = sizer.current;
     if (element === null || observer === null) {
       return;
+    }
+    if (measuredIn.current !== place) {
+      measuredIn.current = place;
+      for (const child of watched.current) {
+        observer.unobserve(child);
+      }
+      watched.current.clear();
     }
     for (const child of element.children) {
       if (!watched.current.has(child)) {
@@ -2655,6 +2700,7 @@ export function ChatView(props: ChatViewProps) {
           {...(props.onFork === undefined ? {} : { onFork: props.onFork })}
           {...(props.onServers === undefined || !live ? {} : { onServers: props.onServers })}
           {...(props.onChanges === undefined ? {} : { onChanges: props.onChanges })}
+          {...(props.changesOpen === undefined ? {} : { changesOpen: props.changesOpen })}
           onDelete={props.onDelete}
           {...(props.onSettings === undefined ? {} : { onSettings: props.onSettings })}
         />
@@ -2663,6 +2709,7 @@ export function ChatView(props: ChatViewProps) {
         )}
         <PictureView i18n={i18n} box={frame} />
         <PinnedPrompt i18n={i18n} log={log} list={list} rows={rows} onGo={onGoTo} />
+        {inPast || !loaded || working ? null : props.outside}
         <div className="log" ref={log} aria-busy={!loaded || undefined}>
           <div className="log-in">
             {older === "loading" ? (

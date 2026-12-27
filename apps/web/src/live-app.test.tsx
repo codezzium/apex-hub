@@ -400,11 +400,11 @@ const TAKE_BACK = "Dosyaları buraya geri al…";
 
 const ONE_FILE = { files: ["README.md"], more: 0, added: 1, removed: 1, mark: "one" };
 
-async function twoSessions(): Promise<App> {
+async function twoSessions(prefs?: LayoutPrefs): Promise<App> {
   history.replaceState(null, "", "#/s/a");
   await new Promise((resolve) => setTimeout(resolve, 0));
   jest.useFakeTimers();
-  const app = await start(undefined, undefined, { drafts: memoryDrafts(), asks: true });
+  const app = await start(undefined, prefs, { drafts: memoryDrafts(), asks: true });
   await app.receive({ t: "ev", topic: "sidebar", kind: "list", data: [summary("a"), summary("b")] });
   await arrive(app, "a", [
     { ...userItem(1, "ilk iş"), opId: "m1" },
@@ -670,6 +670,31 @@ describe("live app", () => {
     await pick();
     await app.fail("sessions.takeOutside", "conflict", { problem: "outside_busy" });
     expect(await told()).toContain("Bitince yeniden dene.");
+    const card = () => app.container.querySelector(".out-card");
+    expect(card()).toBeNull();
+    await app.receive({
+      t: "ev",
+      topic: "s:a",
+      kind: "state",
+      data: state("a", { outside: { messages: 2, working: false } }),
+    });
+    expect(card()?.textContent).toContain("2 mesaj burada görünmüyor.");
+    const get = () => card()?.querySelector<HTMLButtonElement>(".out-get") ?? null;
+    await app.click(get());
+    expect(get()?.disabled).toBe(true);
+    await app.reply("sessions.takeOutside", { ...nothing, messages: 2 });
+    await app.receive({
+      t: "ev",
+      topic: "s:a",
+      kind: "state",
+      data: state("a", { outside: { messages: 0, working: true } }),
+    });
+    expect(card()?.textContent).toContain("şu an hub'ın dışında çalışıyor");
+    expect(get()).toBeNull();
+    await app.click(card()?.querySelector(".out-close") ?? null);
+    expect(card()).toBeNull();
+    await app.receive({ t: "ev", topic: "s:a", kind: "state", data: state("a") });
+    expect(card()).toBeNull();
   });
 
   test("a copy that takes long says so, and a second choice meanwhile makes no second copy", async () => {
@@ -915,7 +940,7 @@ describe("live app", () => {
       {
         open: () => choose(app, menuOfSession(app), "Değişen dosyalar"),
         op: "sessions.worktree",
-        answer: { git: true, branch: "main", files: [], more: 0, inner: [] },
+        answer: { folder: "shop", repos: [], more: 0 },
         title: "Değişiklikler",
       },
       {
@@ -935,6 +960,86 @@ describe("live app", () => {
       await timePasses(1000);
       expect([chatTitle(app), windowTitle()]).toEqual(["Oturum a", null]);
       expect(askedFor(app, op)).toHaveLength(1);
+    }
+  });
+
+  test("with room beside the chat the changed files stay open there, for every session, until they are closed", async () => {
+    const real = window.matchMedia;
+    let room = true;
+    window.matchMedia = (query) =>
+      Object.defineProperty(real.call(window, query), "matches", {
+        value: query.startsWith("(min-width") && room,
+      });
+    try {
+      const prefs = memoryPrefs();
+      const app = await twoSessions(prefs);
+      const button = () => app.container.querySelector<HTMLElement>(".topbar-changes");
+      const side = () => app.container.querySelector(".changes-side");
+      const files = () =>
+        [...(side()?.querySelectorAll(".changes-file b") ?? [])].map((name) => name.textContent);
+      const answer = (path: string) =>
+        app.reply("sessions.worktree", {
+          folder: "shop",
+          repos: [
+            {
+              name: "",
+              branch: "main",
+              files: [{ path, from: null, state: "modified", part: "work", added: 1, removed: 0 }],
+              more: 0,
+              inner: [],
+              problem: null,
+            },
+          ],
+          more: 0,
+        });
+      expect([side(), button()?.getAttribute("aria-expanded"), prefs.changes()]).toEqual([
+        null,
+        "false",
+        false,
+      ]);
+      await app.click(menuOfSession(app));
+      expect(document.body.querySelector('[role="menu"]')?.textContent).toContain("MCP sunucuları");
+      expect(document.body.querySelector('[role="menu"]')?.textContent).not.toContain("Değişen dosyalar");
+      await app.click(menuOfSession(app));
+      expect(askedFor(app, "sessions.worktree")).toEqual([]);
+      await app.click(button());
+      expect((await answer("a.ts")).args).toEqual({ sessionId: "a" });
+      expect([files(), button()?.getAttribute("aria-expanded"), prefs.changes()]).toEqual([
+        ["a.ts"],
+        "true",
+        true,
+      ]);
+      await goBackTo("#/s/b");
+      expect((await answer("b.ts")).args).toEqual({ sessionId: "b" });
+      expect([chatTitle(app), files()]).toEqual(["Oturum b", ["b.ts"]]);
+      await app.receive({
+        t: "ev",
+        topic: "sidebar",
+        kind: "upsert",
+        data: summary("b", { readOnly: true }),
+      });
+      expect([side(), button()]).toEqual([null, null]);
+      await goBackTo("#/new");
+      expect(side()).toBeNull();
+      await goBackTo("#/s/a");
+      expect(files()).toEqual(["a.ts"]);
+      await app.click(side()?.querySelector('button[aria-label="Kapat"]') ?? null);
+      expect([side(), button()?.getAttribute("aria-expanded"), prefs.changes()]).toEqual([
+        null,
+        "false",
+        false,
+      ]);
+      prefs.setChanges(true);
+      room = false;
+      act(() => root?.unmount());
+      jest.advanceTimersByTime(1);
+      jest.useRealTimers();
+      const again = await twoSessions(prefs);
+      expect([again.container.querySelector(".changes-side"), windowTitle()]).toEqual([null, null]);
+      expect(askedFor(again, "sessions.worktree")).toEqual([]);
+      expect(prefs.changes()).toBe(true);
+    } finally {
+      window.matchMedia = real;
     }
   });
 

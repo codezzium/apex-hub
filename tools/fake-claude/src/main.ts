@@ -174,6 +174,7 @@ const fake = new FakeClaude(
     newId: () => crypto.randomUUID(),
     tickMs: Number(process.env.FAKE_CLAUDE_TICK_MS ?? "100"),
     partial: process.argv.includes("--include-partial-messages"),
+    replay: process.argv.includes("--replay-user-messages"),
   },
   {
     emit: (line) => {

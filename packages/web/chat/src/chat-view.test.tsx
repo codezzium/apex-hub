@@ -854,6 +854,31 @@ describe("ChatView", () => {
     expect(tuned.calls).toEqual(["send:iki", "send:üç", "settings"]);
   });
 
+  test("on a touch-only screen a suggestion has a button of its own that writes it into the box", () => {
+    const real = window.matchMedia;
+    window.matchMedia = (query) =>
+      Object.defineProperty(real.call(window, query), "matches", { value: query === "(pointer: coarse)" });
+    try {
+      const { container } = render({
+        ideas: true,
+        session: session({ id: "idea-touch" }),
+        items: [
+          item("user_input", { message: { content: [{ type: "text", text: "düzelt" }] } }),
+          item("result", { is_error: false }),
+          item("prompt_suggestion", { suggestion: "testleri çalıştır" }, { visible: false }),
+        ],
+      });
+      const area = container.querySelector<HTMLTextAreaElement>(".composer textarea");
+      const use = () => container.querySelector<HTMLButtonElement>(".idea-use");
+      expect([area?.placeholder, use()?.textContent]).toEqual(["testleri çalıştır", "Öneriyi kullan"]);
+      expect(container.querySelector(".idea-take")).toBeNull();
+      click(use());
+      expect([area?.value, use()]).toEqual(["testleri çalıştır", null]);
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
   test("on a touch-only screen Enter keeps adding lines even when it is set to send", () => {
     const real = window.matchMedia;
     window.matchMedia = (query) =>
@@ -1580,6 +1605,76 @@ describe("ChatView with live data", () => {
     log.scrollTop = 29_600;
     act(() => log.dispatchEvent(new Event("scroll")));
     expect(fold()?.open).toBe(true);
+  });
+
+  test("a copy of a chat measures again the rows it shares with the chat it comes from", () => {
+    const heightOf = (row: Element) => (row.textContent === "uzun" ? 1400 : 50);
+    const observers = new Set<SizeObserver>();
+    class SizeObserver {
+      private readonly told = new Map<Element, number>();
+      constructor(private readonly tell: (entries: ResizeObserverEntry[]) => void) {
+        observers.add(this);
+      }
+      observe(target: Element): void {
+        this.told.set(target, 0);
+      }
+      unobserve(target: Element): void {
+        this.told.delete(target);
+      }
+      disconnect(): void {
+        this.told.clear();
+      }
+      deliver(): void {
+        const resized = [...this.told].filter(([target, before]) => heightOf(target) !== before);
+        for (const [target] of resized) {
+          this.told.set(target, heightOf(target));
+        }
+        if (resized.length > 0) {
+          this.tell(
+            resized.map(([target]) =>
+              Object.assign(Object.create(null), {
+                target,
+                borderBoxSize: [{ blockSize: heightOf(target), inlineSize: 0 }],
+              }),
+            ),
+          );
+        }
+      }
+    }
+    const original = globalThis.ResizeObserver;
+    Reflect.set(globalThis, "ResizeObserver", SizeObserver);
+    try {
+      seq = 0;
+      const intro = [...Array.from({ length: 5 }, (_, index) => text(`giriş ${index}`)), text("uzun")];
+      const shared = Array.from({ length: 8 }, (_, index) => text(`ortak ${index}`));
+      const { container } = render({ items: shared });
+      const log = container.querySelector<HTMLElement>(".log");
+      if (log === null) {
+        throw new Error("no log");
+      }
+      Object.defineProperty(log, "clientHeight", { configurable: true, value: 400 });
+      Object.defineProperty(log, "scrollHeight", { configurable: true, value: 400 });
+      const settle = () =>
+        act(() => {
+          for (const observer of observers) {
+            observer.deliver();
+          }
+        });
+      settle();
+      const copy = view({ items: [...intro, ...shared, text("kopya")], session: session({ id: "s2" }) });
+      act(() => root?.render(copy));
+      settle();
+      act(() => root?.render(view({ ...copy.props, away: true })));
+      const mounted = [...container.querySelectorAll(".chat-list > li")];
+      expect(mounted.map((row) => row.textContent)).toEqual([
+        "giriş 4",
+        "uzun",
+        ...shared.map((_, index) => `ortak ${index}`),
+        "kopya",
+      ]);
+    } finally {
+      Reflect.set(globalThis, "ResizeObserver", original);
+    }
   });
 
   test("a live row animates once and not again when it scrolls back into view", () => {

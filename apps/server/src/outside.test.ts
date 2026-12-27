@@ -4,6 +4,7 @@ import { stubTransport } from "@apex-hub/machine-ssh/testing";
 import type { OutsideTaken, SessionStateWire } from "@apex-hub/protocol";
 import { FLEET } from "@apex-hub/server-fleet";
 import { type EventRow, JOURNAL } from "@apex-hub/server-journal";
+import { manualClock } from "@apex-hub/server-kernel";
 import { RUNS } from "@apex-hub/server-runs";
 import { boot, cleanup, data, op, people, type SessionView, until, uuid, world } from "./test-support";
 
@@ -13,7 +14,8 @@ afterEach(cleanup);
 
 const start = async () => {
   const w = await world();
-  const hub = await boot(w);
+  const clock = manualClock(Date.now());
+  const hub = await boot(w, {}, clock);
   const { ayse, mert, ayseGrant } = await people(hub);
   const { id: sessionId } = await data<SessionView>(
     hub,
@@ -35,6 +37,7 @@ const start = async () => {
     await until(async () => (await state()).status === "ready", `rest after ${text}`);
   };
   const extra: object[] = [];
+  const asked: string[] = [];
   let shape: (line: string) => string = (line) => line;
   let quietFor = 0;
   const known = (row: EventRow): object[] => {
@@ -69,27 +72,32 @@ const start = async () => {
           parent = Reflect.get(entry, "uuid");
           return shape(JSON.stringify(line));
         });
-        const stdout = `/apex-record\nfound ${quietFor}\n${lines.join("\n")}\n/end\n`;
+        const text = lines.join("\n");
+        const stamp = `${written.length + extra.length}-1`;
+        asked.push(
+          command.includes(` '${stamp}' `) ? "same" : command.includes("'262144'") ? "end" : "whole",
+        );
+        const stdout = `/apex-record\nfound ${quietFor} ${stamp}\n${asked.at(-1) === "same" ? "" : text}\n/end\n`;
         return { code: 0, signal: null, lost: false, stdout, stderr: "" };
       },
     }),
   );
   const outside = (text: string, reply: string | null) => {
-    const asked = uuid();
-    extra.push({ type: "user", message: { role: "user", content: text }, uuid: asked });
+    const name = uuid();
+    extra.push({ type: "user", message: { role: "user", content: text }, uuid: name });
     if (reply !== null) {
       extra.push({
         type: "assistant",
         uuid: uuid(),
         message: {
-          id: `m-${asked}`,
+          id: `m-${name}`,
           role: "assistant",
           content: [{ type: "text", text: reply }],
           stop_reason: "end_turn",
         },
       });
     }
-    return asked;
+    return name;
   };
   const take = () => data<OutsideTaken>(hub, ayse.id, "sessions.takeOutside", { sessionId }, uuid());
   const refused = async (userId = ayse.id) => {
@@ -97,6 +105,8 @@ const start = async () => {
     return body.ok ? "taken" : (body.err?.detail?.problem ?? body.err?.code);
   };
   return {
+    asked,
+    clock,
     w,
     hub,
     ayse,
@@ -183,6 +193,8 @@ describe("a conversation that went on outside the hub", () => {
       expect(await t.take()).toEqual({ messages: 0, working: true, older: false, apart: 0 });
       expect(t.hub.service(RUNS).isLive(t.sessionId)).toBe(true);
       expect(await t.refused(t.other)).toBe("session_gone");
+      const stranger = await op(t.hub, t.other, "sessions.lookOutside", { sessionId: t.sessionId });
+      expect(stranger.body.err?.detail?.problem).toBe("session_gone");
       await data(t.hub, t.ayse.id, "sessions.send", { sessionId: t.sessionId, text: "slow 60" }, uuid());
       await until(async () => (await t.state()).status === "busy", "claude at work");
       expect(await t.refused()).toBe("outside_busy");
@@ -231,6 +243,47 @@ describe("a conversation that went on outside the hub", () => {
       t.outside(`use ${token}`, "no");
       await t.take();
       expect(JSON.stringify(await t.items())).not.toContain(token);
+    },
+    LONG,
+  );
+
+  test(
+    "opening a session says that it went on outside, cheaply, and a message or the taking ends the word",
+    async () => {
+      const t = await start();
+      await t.say("say hello");
+      await t.keep();
+      const open = () => data(t.hub, t.ayse.id, "sessions.lookOutside", { sessionId: t.sessionId });
+      const seen = async () => (await t.state()).outside;
+      await open();
+      await until(async () => t.asked.length === 1, "the first look");
+      await Bun.sleep(50);
+      expect([t.asked, await seen()]).toEqual([["end"], undefined]);
+      t.clock.advance(1000);
+      await open();
+      await Bun.sleep(50);
+      expect(t.asked).toEqual(["end"]);
+      t.clock.advance(5000);
+      await open();
+      await until(async () => t.asked.length === 2, "the second look");
+      expect(t.asked).toEqual(["end", "same"]);
+      t.outside("written in a terminal", "answered in a terminal");
+      t.clock.advance(5000);
+      await open();
+      await until(async () => (await seen()) !== undefined, "the word about it");
+      expect(await seen()).toEqual({ messages: 2, working: false });
+      expect(t.asked).toEqual(["end", "same", "end", "whole"]);
+      expect(said(await t.rows())).not.toContain("written in a terminal");
+      expect(t.hub.service(RUNS).isLive(t.sessionId)).toBe(true);
+      await t.take();
+      expect(await seen()).toBeUndefined();
+      t.outside("once more", null);
+      t.clock.advance(5000);
+      await open();
+      await until(async () => (await seen()) !== undefined, "the word about work outside");
+      expect(await seen()).toEqual({ messages: 0, working: true });
+      await t.say("say on");
+      expect(await seen()).toBeUndefined();
     },
     LONG,
   );

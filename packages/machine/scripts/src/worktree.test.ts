@@ -526,6 +526,50 @@ describe.skipIf(shell === null || git === null)("with a real git", () => {
   );
 
   test(
+    "tells what is staged, what is not and what clashes, and reads a file with all its lines",
+    async () => {
+      const lines = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`);
+      const text = `${lines.join("\n")}\n`;
+      const top = repository({ "both.txt": text, "clash.txt": "a\n", "gone.txt": "g\n", "work.txt": "w\n" });
+      gitIn(top, ["checkout", "-q", "-b", "other"]);
+      write(top, { "clash.txt": "b\n" });
+      gitIn(top, ["commit", "-qam", "other"]);
+      gitIn(top, ["checkout", "-q", "main"]);
+      write(top, { "clash.txt": "c\n" });
+      gitIn(top, ["commit", "-qam", "main"]);
+      gitIn(top, ["merge", "-q", "other"]);
+      write(top, { "new.txt": "n\n", "both.txt": text.replace("line 20\n", "line twenty\n") });
+      gitIn(top, ["rm", "-q", "gone.txt"]);
+      gitIn(top, ["add", "new.txt", "both.txt"]);
+      write(top, {
+        "both.txt": text.replace("line 20\n", "line twenty\n").replace("line 30\n", "line thirty\n"),
+        "work.txt": "W\n",
+        "fresh.txt": "f\n",
+      });
+      const parts = parseWorktree(await list(top))?.files.map(({ path, part }) => [path, part]);
+      expect(parts).toEqual([
+        ["both.txt", "work"],
+        ["clash.txt", "merge"],
+        ["fresh.txt", "work"],
+        ["gone.txt", "staged"],
+        ["new.txt", "staged"],
+        ["work.txt", "work"],
+      ]);
+      const read = async (context: string): Promise<string[]> => {
+        const stdout = await answer(PATCH_SCRIPT, [shellPath(top), "both.txt", "", context]);
+        return (parsePatch(stdout, "both.txt")?.patch ?? "")
+          .split("\n")
+          .filter((line) => /^[@ +-]/.test(line));
+      };
+      expect((await read("")).filter((line) => line.startsWith("@@"))).toHaveLength(2);
+      const whole = await read("1000000");
+      expect(whole.filter((line) => line.startsWith("@@"))).toEqual(["@@ -1,40 +1,40 @@"]);
+      expect(whole.filter((line) => line.startsWith(" "))).toHaveLength(38);
+    },
+    SLOW,
+  );
+
+  test(
     "names the folders with a repository of their own, tracked or not, because git does not look into them",
     async () => {
       const top = repository({ "a.txt": "a\n", "app/b.txt": "b\n", ".gitignore": "gone/\n" });

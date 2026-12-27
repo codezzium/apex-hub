@@ -288,4 +288,64 @@ describe("what Claude's own record holds beyond the hub", () => {
   test("a line that is its own parent does not hang", () => {
     expect(outsideOf([asks(1, "loop", { parent: 1 })], () => false, { abandoned: true }).messages).toBe(1);
   });
+
+  const peer = (body: string, more: Record<string, unknown> = {}) => ({
+    kind: "peer",
+    from: "uds:/tmp/1.sock",
+    name: "docs",
+    body,
+    ...more,
+  });
+  const heard = (n: number, body: string, more: Extra = {}): RecordLine =>
+    asks(n, `Another Claude session sent a message:\n${body}`, {
+      isMeta: true,
+      origin: peer(body),
+      ...more,
+    });
+
+  test("a turn that another session began outside carries that message", () => {
+    const lines = [...HUB, asks(3, "two"), says(4, "second"), heard(5, "Is it green?"), says(6, "Yes.")];
+    const rows = rowsOf(lines, 2);
+    expect(brief(rows)).toEqual([
+      "user: two",
+      "assistant: second",
+      "done: second",
+      "peer",
+      "assistant: Yes.",
+      "done: Yes.",
+    ]);
+    expect(rows[3]).toMatchObject({ from: "docs", text: "Is it green?" });
+    expect(outsideOf(lines, upTo(2)).messages).toBe(4);
+  });
+
+  test("a message that came while Claude worked stands inside its turn", () => {
+    const lines = [
+      ...HUB,
+      asks(3, "two"),
+      uses(4, "t1"),
+      answers(5, "t1", "ok"),
+      line(6, "attachment", {
+        attachment: { type: "queued_command", prompt: "x", isMeta: true, origin: peer("By the way") },
+      }),
+      says(7, "both done"),
+    ];
+    expect(brief(rowsOf(lines, 2))).toEqual([
+      "user: two",
+      "tool t1: ok",
+      "peer",
+      "assistant: both done",
+      "done: both done",
+    ]);
+  });
+
+  test("messages whose answer the hub already has are not added, nor the reports of own agents", () => {
+    const known = [...HUB, heard(3, "Is it green?"), says(4, "Yes.")];
+    const holds = (name: string): boolean => name !== id(3);
+    expect(outsideOf(known, holds)).toMatchObject({ messages: 0, events: [] });
+    const report = heard(5, "[Subagent hand-back]", { origin: peer("x", { senderTaskId: "a1" }) });
+    expect(brief(rowsOf([...known, report, says(6, "The agent is done.")], 4))).toEqual([
+      "assistant: The agent is done.",
+      "done: The agent is done.",
+    ]);
+  });
 });

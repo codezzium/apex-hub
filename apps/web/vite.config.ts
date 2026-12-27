@@ -15,6 +15,7 @@ export default defineConfig({
       "/ws": { target: hub, ws: true },
     },
   },
+  worker: { format: "es" },
   build: {
     outDir: "dist",
     emptyOutDir: true,

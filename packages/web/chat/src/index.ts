@@ -1,4 +1,4 @@
-export type { WorktreePort } from "./changes-panel";
+export type { KeptChanges } from "./changes-dock";
 export * from "./chat-view";
 export * from "./drafts";
 export type { FileActions } from "./file-links";
@@ -17,3 +17,4 @@ export * from "./slash-menu";
 export * from "./strings";
 export type { TaskOutputPort } from "./task-output";
 export type { ChatLimits } from "./use-cards";
+export type { WorktreePort } from "./use-tree";

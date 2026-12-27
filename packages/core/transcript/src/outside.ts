@@ -1,4 +1,5 @@
 import { withoutEscapes } from "./escapes";
+import { type PeerMessage, peerMessageIn } from "./mail";
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -144,6 +145,33 @@ function promptOf(line: RecordLine): string | null {
   return texts.length > 0 ? texts.join("\n\n") : pictures > 0 ? "[image]" : null;
 }
 
+function peerOf({ json, type }: RecordLine): (PeerMessage & { readonly inTurn: boolean }) | null {
+  const attachment = isObject(json.attachment) ? json.attachment : null;
+  const inTurn = type === "other" && attachment?.type === "queued_command";
+  const origin = inTurn ? (attachment.origin ?? json.origin) : json.origin;
+  const message = type === "user" || inTurn ? peerMessageIn({ type: "user", origin }) : null;
+  return message === null || message.text === "" ? null : { ...message, inTurn };
+}
+
+function answeredPeers(
+  lines: readonly RecordLine[],
+  knows: (uuid: string) => boolean,
+): ReadonlySet<RecordLine> {
+  const answered = new Set<RecordLine>();
+  let waiting: RecordLine[] = [];
+  for (const line of lines) {
+    if (peerOf(line) !== null) {
+      waiting.push(line);
+    } else if (line.type === "assistant") {
+      for (const peer of knows(line.name) ? [] : waiting) {
+        answered.add(peer);
+      }
+      waiting = [];
+    }
+  }
+  return answered;
+}
+
 function printedBy(line: RecordLine): string | null {
   const { json } = line;
   const text =
@@ -286,6 +314,10 @@ export function outsideOf(
   const working = open && !abandoned;
   const taken = working ? fresh.slice(0, Math.max(0, start)) : fresh;
 
+  const heard = answeredPeers(
+    main.filter(({ uuid }) => chain.has(uuid)),
+    knows,
+  );
   const events: OutsideEvent[] = [];
   let messages = 0;
   let asked: string | null = null;
@@ -343,6 +375,34 @@ export function outsideOf(
       });
       lifecycle(line.name, "started");
       turn = { uuid: line.name, spoken: false, cut: false };
+      continue;
+    }
+    const peer = heard.has(line) ? peerOf(line) : null;
+    if (peer !== null) {
+      if (!peer.inTurn) {
+        close();
+      }
+      ts = line.at ?? ts;
+      from = Math.min(from, ts);
+      messages += 1;
+      events.push({
+        kind: "user",
+        subtype: null,
+        visible: true,
+        opId: null,
+        ts,
+        payload: {
+          type: "user",
+          message: { role: "user", content: [] },
+          origin: {
+            kind: "peer",
+            ...(peer.address === null ? {} : { from: peer.address }),
+            ...(peer.from === null ? {} : { name: peer.from }),
+            body: clip(peer.text, TEXT_CHARS),
+          },
+          ...base,
+        },
+      });
       continue;
     }
     if (interrupted(line)) {

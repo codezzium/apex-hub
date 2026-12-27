@@ -3,6 +3,8 @@ import { type Folds, type ListOrder, type ListView, NO_ORDER, readView } from "@
 export interface LayoutPrefs {
   sidebar(): boolean | null;
   setSidebar(open: boolean): void;
+  changes(): boolean;
+  setChanges(open: boolean): void;
   folds(): Folds;
   setFolds(folds: Folds): void;
   space(): string | null;
@@ -14,6 +16,7 @@ export interface LayoutPrefs {
 }
 
 const SIDEBAR_KEY = "apex.sidebar.v1";
+const CHANGES_KEY = "apex.changes.v1";
 const VIEW_KEY = "apex.sidebar.view.v1";
 const ORDER_KEY = "apex.sidebar.order.v1";
 const OPENED_KEY = "apex.sidebar.opened.v1";
@@ -53,6 +56,10 @@ export function browserPrefs(storage: Pick<Storage, "getItem" | "setItem">): Lay
     },
     setSidebar(open) {
       write(SIDEBAR_KEY, open ? "open" : "closed");
+    },
+    changes: () => read(CHANGES_KEY) === "open",
+    setChanges(open) {
+      write(CHANGES_KEY, open ? "open" : "closed");
     },
     folds() {
       return { closed: new Set(strings(json(GROUPS_KEY))), opened: new Set(strings(json(OPENED_KEY))) };

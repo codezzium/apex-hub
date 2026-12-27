@@ -842,8 +842,108 @@ const askScene = (text: string) => [
   readyAgain,
 ];
 const openChanged = `document.querySelectorAll('.changes-files summary')[4].click()`;
-const linesOfChanged = `document.querySelectorAll('.changes-files li')[4].querySelectorAll('.changes [data-sign], .changes ins, .changes del').length > 0`;
-const panelScenarios = (): readonly Scenario[] => [
+const linesOfChanged = `document.querySelectorAll('.changes-files details')[4].querySelectorAll('.changes [data-sign], .changes ins, .changes del').length > 0`;
+const pressChanged = (at: number) => `document.querySelectorAll('.changes-file')[${at}].click()`;
+const viewed = (name: string) =>
+  `document.querySelector('.diff-view h2 > b')?.textContent === '${name}' && document.querySelectorAll('.diff-view .dv-line').length > 0`;
+const besideChat = `document.querySelector('.topbar-changes').click()`;
+const asideGone = `document.querySelector('.changes-side') === null`;
+const closeAside = `if (!(${asideGone})) ${besideChat}`;
+const changedListed = `document.querySelectorAll('.changes-files :is(.changes-file, details)').length === 6`;
+const filesListed = until(changedListed, "the changed files");
+const asideScenarios = (phone: boolean): readonly Scenario[] =>
+  phone
+    ? []
+    : [
+        {
+          name: "aside: close the changed files",
+          setup: [...askScene("say hello"), besideChat, filesListed],
+          act: besideChat,
+          expect: `${asideGone} && ${fits}`,
+        },
+        {
+          name: "aside: another session",
+          setup: [rail("Dev"), row("Try the dev hub"), besideChat, filesListed],
+          act: visit("Long history"),
+          expect: `${changedListed} && ${fits}`,
+          after: [closeAside],
+        },
+        {
+          name: "aside: back to a session",
+          setup: [
+            rail("Dev"),
+            row("Try the dev hub"),
+            side,
+            besideChat,
+            filesListed,
+            row("Long history"),
+            filesListed,
+          ],
+          act: visit("Try the dev hub"),
+          expect: `${changedListed} && ${fits}`,
+          after: [closeAside],
+        },
+        {
+          name: "aside: reload the session",
+          setup: [rail("Dev"), row("Try the dev hub"), besideChat, filesListed],
+          reload: "session",
+          expect: `${changedListed} && ${fits}`,
+          after: [closeAside],
+        },
+        {
+          name: "aside: Claude finishes a turn",
+          setup: [
+            ...askScene("say hello"),
+            besideChat,
+            filesListed,
+            say("'edit 3'"),
+            pressChanged(4),
+            until(viewed("total.ts"), "the lines"),
+            holdAnswers,
+            send,
+          ],
+          act: letAnswersIn,
+          settleMs: 4000,
+          expect: `${viewed("total.ts")} && ${changedListed}`,
+          after: [readyAgain, closeAside],
+        },
+        {
+          name: "aside: open a file",
+          setup: [rail("Dev"), row("Try the dev hub"), besideChat, filesListed],
+          act: pressChanged(4),
+          expect: `${viewed("total.ts")} && ${fits}`,
+          after: [closeAside],
+        },
+        {
+          name: "aside: another file",
+          setup: [
+            rail("Dev"),
+            row("Try the dev hub"),
+            besideChat,
+            filesListed,
+            pressChanged(4),
+            until(viewed("total.ts"), "the lines"),
+          ],
+          act: pressChanged(5),
+          expect: `${viewed("old-prices.ts")} && ${fits}`,
+          after: [closeAside],
+        },
+        {
+          name: "aside: close a file",
+          setup: [
+            rail("Dev"),
+            row("Try the dev hub"),
+            besideChat,
+            filesListed,
+            pressChanged(4),
+            until(viewed("total.ts"), "the lines"),
+          ],
+          act: `document.querySelector('.diff-view .changes-head button:last-of-type').click()`,
+          expect: `document.querySelector('.diff-view') === null && ${changedListed} && ${fits}`,
+          after: [closeAside],
+        },
+      ];
+const panelScenarios = (phone: boolean): readonly Scenario[] => [
   {
     name: "claude: the files for an @",
     setup: [...askScene("say hello")],
@@ -873,35 +973,35 @@ const panelScenarios = (): readonly Scenario[] => [
   },
   {
     name: "claude: open the changed files",
-    setup: [...askScene("say hello"), openSessionMenu],
-    act: menuEntry("Değişen dosyalar"),
-    expect: `document.querySelectorAll('.changes-files li').length === 6`,
+    setup: [...askScene("say hello"), ...(phone ? [openSessionMenu] : [])],
+    act: phone ? menuEntry("Değişen dosyalar") : besideChat,
+    expect: changedListed,
+    after: phone ? [] : [closeAside],
   },
-  {
-    name: "claude: open the lines of a changed file",
-    setup: [
-      ...askScene("say hello"),
-      openSessionMenu,
-      menuEntry("Değişen dosyalar"),
-      until(`document.querySelector('.changes-files') !== null`, "the changed files"),
-    ],
-    act: openChanged,
-    expect: linesOfChanged,
-  },
-  {
-    name: "claude: open the lines of a changed file again",
-    setup: [
-      ...askScene("say hello"),
-      openSessionMenu,
-      menuEntry("Değişen dosyalar"),
-      until(`document.querySelector('.changes-files') !== null`, "the changed files"),
-      openChanged,
-      until(linesOfChanged, "the lines"),
-      openChanged,
-    ],
-    act: openChanged,
-    expect: linesOfChanged,
-  },
+  ...(phone
+    ? [
+        {
+          name: "claude: open the lines of a changed file",
+          setup: [...askScene("say hello"), openSessionMenu, menuEntry("Değişen dosyalar"), filesListed],
+          act: openChanged,
+          expect: linesOfChanged,
+        },
+        {
+          name: "claude: open the lines of a changed file again",
+          setup: [
+            ...askScene("say hello"),
+            openSessionMenu,
+            menuEntry("Değişen dosyalar"),
+            filesListed,
+            openChanged,
+            until(linesOfChanged, "the lines"),
+            openChanged,
+          ],
+          act: openChanged,
+          expect: linesOfChanged,
+        },
+      ]
+    : []),
   {
     name: "claude: open the way back for files",
     setup: [...askScene("edit 5"), openMore],
@@ -1055,9 +1155,12 @@ const messageScenarios = (): readonly Scenario[] => [
 ];
 const cardSaid = (title: string) =>
   `[...document.querySelectorAll('.chat-notice .alert-title')].at(-1)?.textContent === ${JSON.stringify(title)} && ${fits}`;
+const mailSaid = (words: string): string =>
+  `([...document.querySelectorAll('.ev-mail')].at(-1)?.textContent ?? '').includes('${words}')`;
 const moveShown = until(`document.querySelector('.to-back') !== null`, "the button that moves the work");
 const pressMove = `document.querySelector('.to-back').click()`;
-const aboutTo = (text: string) => [...askScene("say hello"), say(JSON.stringify(text))];
+const TALL_ANSWER = `say ${Array.from({ length: 30 }, (_, line) => `line ${line + 1}`).join("\n\n")}`;
+const aboutTo = (text: string) => [...askScene(TALL_ANSWER), say(JSON.stringify(text))];
 const toldScenarios = (): readonly Scenario[] => [
   {
     name: "told: a rule stops the message",
@@ -1081,6 +1184,50 @@ const toldScenarios = (): readonly Scenario[] => [
     act: letAnswersIn,
     settleMs: 2500,
     expect: cardSaid("Oturum Haiku 5.5 ile sürüyor"),
+    after: [readyAgain],
+  },
+  {
+    name: "mail: another session writes",
+    setup: [...aboutTo("peer Is the **build** green?"), holdAnswers, send],
+    act: letAnswersIn,
+    settleMs: 2500,
+    expect: `${mailSaid("Gelen mesaj · release notes")} && ${fits}`,
+    after: [readyAgain],
+  },
+  {
+    name: "mail: another session writes while Claude works",
+    setup: [...aboutTo("peernow And the docs?"), holdAnswers, send],
+    act: letAnswersIn,
+    settleMs: 2500,
+    expect: `${mailSaid("Gelen mesaj · release notes")} && ${fits}`,
+    after: [readyAgain],
+  },
+  {
+    name: "mail: Claude writes to another session",
+    setup: [...aboutTo("send docs Is it green?"), holdAnswers, send],
+    act: letAnswersIn,
+    settleMs: 2500,
+    expect: `${mailSaid("Giden mesaj · docs")} && ${mailSaid("gönderildi")} && ${fits}`,
+    after: [readyAgain],
+  },
+  {
+    name: "mail: a message is opened",
+    setup: [
+      ...aboutTo("send docs Is it green?"),
+      send,
+      until(mailSaid("gönderildi"), "the card"),
+      readyAgain,
+    ],
+    act: `[...document.querySelectorAll('.ev-mail summary')].at(-1).click()`,
+    settleMs: 900,
+    expect: `[...document.querySelectorAll('.ev-mail details')].at(-1).open && ${fits}`,
+  },
+  {
+    name: "mail: a held message is lost",
+    setup: [...aboutTo("held drop"), holdAnswers, send],
+    act: letAnswersIn,
+    settleMs: 2500,
+    expect: cardSaid("Teslim edilmeyen mesaj · release notes"),
     after: [readyAgain],
   },
   {
@@ -1123,32 +1270,48 @@ const toldScenarios = (): readonly Scenario[] => [
   },
 ];
 const outsideHere = `[...document.querySelectorAll('.log .ev-notice')].some((row) => row.textContent.includes("Hub'ın dışında yazıldı: 4 mesaj"))`;
+const outsideCard = `(document.querySelector('.out-words b')?.textContent ?? '') === "Bu konuşma hub'ın dışında da sürmüş"`;
+const backToIt = `(() => { location.hash = globalThis.__left; })()`;
+const wentOut = [
+  ...askScene("say hello"),
+  say("'outside'"),
+  send,
+  readyAgain,
+  `(() => { globalThis.__left = location.hash; location.hash = '#/machines'; })()`,
+  `new Promise((done) => setTimeout(done, 3200))`,
+];
 const outsideScenarios = (): readonly Scenario[] => [
   {
-    name: "outside: get what was written outside",
-    setup: [...openAsks, settleCard, readyAgain, closeSide, openSessionMenu],
-    act: menuEntry("Dışarıda yazılanları al"),
+    name: "outside: a session that went on outside is opened",
+    setup: wentOut,
+    act: backToIt,
     settleMs: 2500,
-    expect: `${outsideHere} && ${fits}`,
+    expect: `${outsideCard} && ${fits}`,
+    after: [
+      `document.querySelector('.out-get').click()`,
+      until(outsideHere, "the messages"),
+      say("'say back again'"),
+      send,
+      readyAgain,
+    ],
+  },
+  {
+    name: "outside: get what was written outside",
+    setup: [...wentOut, backToIt, until(outsideCard, "the word about it")],
+    act: `document.querySelector('.out-get').click()`,
+    settleMs: 2500,
+    expect: `${outsideHere} && !(${outsideCard}) && ${fits}`,
     after: [say("'say back again'"), send, readyAgain],
   },
   {
     name: "outside: nothing new",
-    setup: [
-      ...openAsks,
-      closeSide,
-      openSessionMenu,
-      menuEntry("Dışarıda yazılanları al"),
-      until(`document.querySelector('.toast-root') !== null`, "the answer"),
-      `new Promise((done) => setTimeout(done, 6000))`,
-      openSessionMenu,
-    ],
+    setup: [...askScene("say hello"), openSessionMenu],
     act: menuEntry("Dışarıda yazılanları al"),
     settleMs: 1500,
     expect: `(document.querySelector('.toast-root')?.textContent ?? '').includes('yeni bir şey yok') && ${fits}`,
   },
 ];
-const ideaShown = until(`document.querySelector('.idea-take') !== null`, "the suggestion");
+const ideaShown = until(`document.querySelector('.idea-take, .idea-use') !== null`, "the suggestion");
 const ideaScenarios = (): readonly Scenario[] => [
   {
     name: "idea: a suggestion comes",
@@ -1168,8 +1331,8 @@ const ideaScenarios = (): readonly Scenario[] => [
   {
     name: "idea: take it",
     setup: [...openAsks, settleCard, readyAgain, say("'idea testleri çalıştır'"), closeSide, send, ideaShown],
-    act: `document.querySelector('.idea-take').click()`,
-    expect: `document.querySelector('.composer textarea').value === 'testleri çalıştır' && document.querySelector('.idea-take') === null`,
+    act: `document.querySelector('.idea-take, .idea-use').click()`,
+    expect: `document.querySelector('.composer textarea').value === 'testleri çalıştır' && document.querySelector('.idea-take, .idea-use') === null`,
     after: [say("''")],
   },
 ];
@@ -1447,6 +1610,7 @@ const sideScenarios = (phone: boolean): readonly Scenario[] => {
       setup: [...list, dragToTop],
       act: `window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'mouse', isPrimary: true }))`,
       expect: `document.querySelector('.sgroup[data-folder] .srow-t').textContent === window.__dragged && document.querySelector('.side-drop') === null`,
+      after: [`document.querySelector('.sgroup[data-folder]').click()`],
     },
     {
       name: "side bar: the menu of a row",
@@ -1518,7 +1682,7 @@ const phoneScenarios = (phone: boolean): readonly Scenario[] =>
           name: "the session menu while Claude works",
           setup: working("slow 200"),
           act: openSessionMenu,
-          expect: `${inMenu("Yeniden adlandır", "Arşivle", "Kopyasını aç", "Okunmadı say", "Değişen dosyalar", "MCP sunucuları", "Claude'u durdur", "Ayarlar", "Sil")} && document.querySelectorAll('.topbar-actions button').length === 1`,
+          expect: `${inMenu("Yeniden adlandır", "Arşivle", "Kopyasını aç", "Okunmadı say", "Değişen dosyalar", "Dışarıda yazılanları al", "MCP sunucuları", "Claude'u durdur", "Ayarlar", "Sil")} && document.querySelectorAll('.topbar-actions button').length === 1`,
           after: [openSessionMenu, ...stopAgain],
         },
         {
@@ -1654,6 +1818,7 @@ const everyWidth = (phone: boolean): readonly Scenario[] =>
     lineScenarios,
     ideaScenarios,
     panelScenarios,
+    asideScenarios,
     phoneScenarios,
     sideScenarios,
     accountScenarios,

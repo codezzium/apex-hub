@@ -9,12 +9,14 @@ import {
 } from "@apex-hub/core-transcript";
 import {
   type ClaudeRecord,
+  GLANCE_BYTES,
+  GLANCE_PART,
   parseRecord,
   RECORD_BYTES,
   RECORD_SCRIPT,
   remoteCommand,
 } from "@apex-hub/machine-scripts";
-import { type OutsideTaken, refuse } from "@apex-hub/protocol";
+import { type OutsideSeen, type OutsideTaken, refuse } from "@apex-hub/protocol";
 import { type Fleet, machineRefusal } from "@apex-hub/server-fleet";
 import type { EventInput, EventRow, Journal } from "@apex-hub/server-journal";
 import type { Projections } from "@apex-hub/server-projections";
@@ -25,13 +27,23 @@ const PAGE = 500;
 const PARSED_AT_ONCE = 200;
 const READ_WAIT_MS = 30_000;
 const LEFT_AFTER_MINUTES = 15;
+const GLANCE_PAGES = 4;
+const GLANCE_REST_MS = 3000;
 const RESTING: ReadonlySet<string | null> = new Set([null, "ready", "stopped", "failed", "limited"]);
 
 export interface TakeInDeps {
   readonly journal: Journal;
   readonly fleet: Pick<Fleet, "transportFor">;
-  readonly projections: Pick<Projections, "get" | "statusOf" | "patch">;
+  readonly projections: Pick<Projections, "get" | "statusOf" | "patch" | "setOutside">;
   readonly runs: Pick<Runs, "isLive" | "letRest">;
+  readonly now: () => number;
+  readonly told: (sessionId: string) => void;
+}
+
+export interface OutsideWatch {
+  take(place: Place, claudeId: string): Promise<OutsideTaken>;
+  glance(place: Place, claudeId: string): Promise<void>;
+  over(sessionId: string): void;
 }
 
 const IN_RECORD: ReadonlySet<string> = new Set(["assistant", "user", "system"]);
@@ -58,9 +70,14 @@ async function readLines(record: ClaudeRecord): Promise<RecordLine[]> {
   return lines;
 }
 
-async function namesOf(journal: Journal, sessionId: string): Promise<Set<string>> {
+async function namesOf(
+  journal: Journal,
+  sessionId: string,
+  pages = Number.POSITIVE_INFINITY,
+): Promise<Set<string>> {
   const names = new Set<string>();
-  for (let before: number | null = journal.head(sessionId) + 1; before !== null; ) {
+  let read = 0;
+  for (let before: number | null = journal.head(sessionId) + 1; before !== null && read < pages; read++) {
     const page = await journal.window(sessionId, { before, limit: PAGE });
     for (const row of page.items) {
       const name = nameIn(row);
@@ -89,20 +106,40 @@ const inputOf = ({ kind, subtype, visible, opId, ts, payload }: OutsideEvent): E
   ts,
 });
 
-export function createTakeIn({ journal, fleet, projections, runs }: TakeInDeps) {
+export function createOutsideWatch({
+  journal,
+  fleet,
+  projections,
+  runs,
+  now,
+  told,
+}: TakeInDeps): OutsideWatch {
+  const stamps = new Map<string, string>();
+  const looked = new Map<string, number>();
+  const looking = new Set<string>();
+  const say = (sessionId: string, seen: OutsideSeen | null): void => {
+    if (projections.setOutside(sessionId, seen)) {
+      told(sessionId);
+    }
+  };
   const requireRest = (sessionId: string): void => {
     if (!RESTING.has(projections.statusOf(sessionId))) {
       throw refuse("outside_busy");
     }
   };
-  const read = async ({ grant }: Place, claudeId: string): Promise<ClaudeRecord> => {
+  const read = async (
+    { grant }: Place,
+    claudeId: string,
+    most: number,
+    ...glance: readonly string[]
+  ): Promise<ClaudeRecord> => {
     let stdout: string;
     try {
       const answer = await fleet
         .transportFor(grant.id)
-        .exec(remoteCommand(RECORD_SCRIPT, [claudeId, String(RECORD_BYTES)]), {
+        .exec(remoteCommand(RECORD_SCRIPT, [claudeId, String(most), ...glance]), {
           timeoutMs: READ_WAIT_MS,
-          maxOutputBytes: RECORD_BYTES + 64 * 1024,
+          maxOutputBytes: most + 64 * 1024,
         });
       if (answer.lost) {
         throw refuse("machine_lost", { machine: grant.machineName });
@@ -121,14 +158,36 @@ export function createTakeIn({ journal, fleet, projections, runs }: TakeInDeps) 
     return record;
   };
   const look = async (place: Place, claudeId: string): Promise<Outside> => {
-    const record = await read(place, claudeId);
+    const record = await read(place, claudeId, RECORD_BYTES);
+    return compare(place.id, record);
+  };
+  const compare = async (sessionId: string, record: ClaudeRecord, pages?: number): Promise<Outside> => {
     const lines = await readLines(record);
-    const names = await namesOf(journal, place.id);
+    const names = await namesOf(journal, sessionId, pages);
     return outsideOf(lines, (name) => names.has(name), {
       abandoned: record.quietMinutes >= LEFT_AFTER_MINUTES,
     });
   };
-  return async (place: Place, claudeId: string): Promise<OutsideTaken> => {
+  const seenOf = ({ messages, working }: Outside): OutsideSeen | null =>
+    messages > 0 || working ? { messages, working } : null;
+  const glance = async (place: Place, claudeId: string): Promise<void> => {
+    const { id } = place;
+    const known = projections.get(id)?.outside === undefined ? (stamps.get(id) ?? "-") : "-";
+    const head = journal.head(id);
+    const record = await read(place, claudeId, GLANCE_BYTES, known, String(GLANCE_PART));
+    if (record.stamp === known) {
+      return;
+    }
+    let seen = seenOf(await compare(id, record, GLANCE_PAGES));
+    if (seen !== null || record.lines.length === 0) {
+      seen = seenOf(await look(place, claudeId));
+    }
+    if (journal.head(id) === head && RESTING.has(projections.statusOf(id))) {
+      stamps.set(id, record.stamp);
+      say(id, seen);
+    }
+  };
+  const take = async (place: Place, claudeId: string): Promise<OutsideTaken> => {
     const { id } = place;
     requireRest(id);
     const found = await look(place, claudeId);
@@ -138,6 +197,7 @@ export function createTakeIn({ journal, fleet, projections, runs }: TakeInDeps) 
       if (!found.whole && !working) {
         throw refuse("record_unread", { machine: place.grant.machineName });
       }
+      say(id, working ? { messages: 0, working } : null);
       return taken;
     }
     requireRest(id);
@@ -175,6 +235,31 @@ export function createTakeIn({ journal, fleet, projections, runs }: TakeInDeps) 
       ...(latest && found.asked !== null ? { asked: found.asked } : {}),
       ...(latest && found.said !== null ? { said: gistLine(found.said) } : {}),
     });
+    say(id, working ? { messages: 0, working } : null);
     return taken;
+  };
+  return {
+    take,
+    async glance(place, claudeId) {
+      const { id } = place;
+      const at = now();
+      if (
+        looking.has(id) ||
+        at - (looked.get(id) ?? Number.NEGATIVE_INFINITY) < GLANCE_REST_MS ||
+        !RESTING.has(projections.statusOf(id))
+      ) {
+        return;
+      }
+      looking.add(id);
+      looked.set(id, at);
+      try {
+        await glance(place, claudeId);
+      } finally {
+        looking.delete(id);
+      }
+    },
+    over(sessionId) {
+      say(sessionId, null);
+    },
   };
 }

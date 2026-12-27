@@ -31,7 +31,10 @@ const start = async () => {
       sessionId,
     });
   const state = async () => (await get()).state;
-  const rows = async () => presentItems(await hub.service(JOURNAL).after(sessionId, 0, 500));
+  const items = () => hub.service(JOURNAL).after(sessionId, 0, 500);
+  const rows = async () => presentItems(await items());
+  const mode = (permissionMode: string) =>
+    data(hub, ayse.id, "sessions.setOptions", { sessionId, permissionMode }, uuid());
   const send = (text: string) => data(hub, ayse.id, "sessions.send", { sessionId, text }, uuid());
   const ready = (what: string) => until(async () => (await state()).status === "ready", what);
   const say = async (text: string) => {
@@ -50,7 +53,7 @@ const start = async () => {
     return body.ok ? "moved" : (body.err?.detail?.problem ?? body.err?.code ?? "?");
   };
   const rename = (title: string) => data(hub, ayse.id, "sessions.rename", { sessionId, title }, uuid());
-  return { create, get, state, rows, send, say, move, rename, ready, other: mert.id };
+  return { create, get, state, items, rows, mode, send, say, move, rename, ready, other: mert.id };
 };
 
 describe("what claude tells beside its answers", () => {
@@ -125,6 +128,75 @@ describe("what claude tells beside its answers", () => {
       expect(await move(toolUseId)).toBe("task_not_moved");
       await until(async () => (await state()).tasks.length === 0, "the end of the work");
       expect((await rows()).some((row) => row.type === "notice" && row.subtype === "task_done")).toBe(true);
+    },
+    LONG,
+  );
+
+  test(
+    "a message from another session shows before the turn it begins and inside the turn it meets",
+    async () => {
+      const { rows, say, ready } = await start();
+      const kinds = async () => (await rows()).map(({ type }) => type);
+      await say("peer Is the **build** green?");
+      await until(async () => (await kinds()).filter((type) => type === "result").length === 2, "its turn");
+      await ready("rest after the other session");
+      expect(await kinds()).toEqual(["user", "assistant", "result", "peer", "assistant", "result"]);
+      expect((await rows())[3]).toMatchObject({ from: "release notes", text: "Is the **build** green?" });
+      await say("peernow And the docs?");
+      expect((await kinds()).slice(6)).toEqual(["user", "tool", "peer", "assistant", "result"]);
+    },
+    LONG,
+  );
+
+  test(
+    "a held message is told, comes when the mode changes, and is told as lost when it does not",
+    async () => {
+      const { rows, say, ready, mode } = await start();
+      const held = async () =>
+        (await rows()).flatMap((row) =>
+          row.type === "notice" && row.subtype === "peer_held" ? [row.data] : [],
+        );
+      await say("held");
+      await until(async () => (await held()).length === 1, "the notice");
+      expect(await held()).toMatchObject([{ state: "held", modes: true, from: "release notes" }]);
+      await mode("acceptEdits");
+      await until(async () => (await rows()).some(({ type }) => type === "peer"), "the message");
+      await until(async () => (await rows()).at(-1)?.type === "result", "its turn");
+      await ready("rest after the held message");
+      expect(await held()).toMatchObject([{ state: "released" }]);
+      await say("held drop");
+      await until(async () => (await held())[1] !== undefined, "the second notice");
+      await until(async () => JSON.stringify(await held()).includes("dropped"), "its end");
+    },
+    LONG,
+  );
+
+  test(
+    "a message to another session says whether it got through",
+    async () => {
+      const { rows, say } = await start();
+      await say("send release_notes Is it green?");
+      await say("sendfail docs Hello");
+      const mails = (await rows()).flatMap((row) => (row.type === "tool" ? [row] : []));
+      expect(mails.map(({ mail, result }) => [mail?.to, mail?.text, result?.isError])).toEqual([
+        ["release notes", "Is it green?", false],
+        ["docs", "Hello", true],
+      ]);
+    },
+    LONG,
+  );
+
+  test(
+    "the echo of what the hub sent is not kept, and an agent's report is no message of a session",
+    async () => {
+      const { items, rows, say, ready } = await start();
+      await say("say hello");
+      await say("/rename Elma");
+      await say("bg 2");
+      await until(async () => JSON.stringify(await rows()).includes("background task finished"), "its turn");
+      await ready("rest after the report");
+      expect((await rows()).filter(({ type }) => type === "peer")).toEqual([]);
+      expect((await items()).filter(({ payload }) => payload.includes('"isReplay":true'))).toEqual([]);
     },
     LONG,
   );

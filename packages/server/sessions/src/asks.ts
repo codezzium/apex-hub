@@ -1,11 +1,15 @@
+import { basename } from "node:path/posix";
 import {
   ENTRIES_SCRIPT,
   matchingEntries,
   PATCH_SCRIPT,
   parseEntries,
   parsePatch,
+  parseRepos,
   parseWorktree,
+  REPOS_SCRIPT,
   remoteCommand,
+  repoName,
   splitQuery,
   WORKTREE_SCRIPT,
   worktreePath,
@@ -20,7 +24,7 @@ import {
   type Rewind,
   refuse,
   type TaskOutput,
-  type Worktree,
+  type Workspace,
 } from "@apex-hub/protocol";
 import { type Fleet, type Grant, machineRefusal, ranOut } from "@apex-hub/server-fleet";
 import type { Projections } from "@apex-hub/server-projections";
@@ -35,11 +39,19 @@ import {
   signInUrlOf,
   taskOutputOf,
 } from "@apex-hub/server-runs";
+import { readWorkspace } from "./workspace";
 
 export interface Place {
   readonly id: string;
   readonly cwd: string;
   readonly grant: Grant;
+}
+
+export interface AskedPatch {
+  readonly repo: string;
+  readonly path: string;
+  readonly from: string | null;
+  readonly whole: boolean;
 }
 
 export interface Asks {
@@ -53,8 +65,8 @@ export interface Asks {
   toBackground(place: Place, toolUseId: string): Promise<void>;
   rewindPreview(place: Place, messageId: string): Promise<Rewind>;
   rewind(place: Place, messageId: string, mark: string): Promise<Rewind>;
-  worktree(place: Place): Promise<Worktree>;
-  patch(place: Place, path: string, from: string | null): Promise<FilePatch>;
+  worktree(place: Place): Promise<Workspace>;
+  patch(place: Place, asked: AskedPatch): Promise<FilePatch>;
 }
 
 export interface AsksDeps {
@@ -72,9 +84,13 @@ const SCRIPT_WAIT_MS = 20_000;
 const LIST_CHANGES_WAIT_MS = 60_000;
 const PATCH_WAIT_MS = 45_000;
 const SCRIPT_BYTES = 2 * 1024 * 1024;
+const WHOLE_FILE = "1000000";
+const NO_REPOS = { names: [], more: 0 };
 const WORKING: ReadonlySet<string | null> = new Set(["busy", "starting", "waiting_answer"]);
 const NOT_KEEPING = /rewind\w* is not enabled/i;
 
+const inRepo = (place: Place, repo: string): Place =>
+  repo === "" ? place : { ...place, cwd: `${place.cwd.replace(/\/+$/, "")}/${repo}` };
 const saidNo = (error: unknown): error is HubError =>
   error instanceof HubError && error.detail?.problem === "claude_said_no";
 const countIn = (body: object, name: string): number => {
@@ -306,24 +322,42 @@ export function createAsks({ runs, fleet, projections }: AsksDeps): Asks {
         }
       }
     },
-    async worktree(place) {
-      const stdout = await withGit(place, WORKTREE_SCRIPT, [], LIST_CHANGES_WAIT_MS);
-      const view = parseWorktree(stdout);
-      if (view === null) {
-        throw noChanges(place, stdout);
-      }
-      return view;
+    worktree(place) {
+      const until = Date.now() + LIST_CHANGES_WAIT_MS;
+      return readWorkspace(basename(place.cwd) || place.cwd, {
+        async repos() {
+          return parseRepos(await withGit(place, REPOS_SCRIPT, [], SCRIPT_WAIT_MS)) ?? NO_REPOS;
+        },
+        async tree(name) {
+          const there = inRepo(place, name);
+          const left = until - Date.now();
+          if (left <= 0) {
+            throw refuse("git_slow", { machine: place.grant.machineName });
+          }
+          const stdout = await withGit(there, WORKTREE_SCRIPT, [], left);
+          const view = parseWorktree(stdout);
+          if (view === null) {
+            throw noChanges(there, stdout);
+          }
+          return view;
+        },
+      });
     },
-    async patch(place, path, from) {
-      if (!worktreePath(path) || (from !== null && !worktreePath(from))) {
+    async patch(place, { repo, path, from, whole }) {
+      if ((repo !== "" && !repoName(repo)) || !worktreePath(path) || (from !== null && !worktreePath(from))) {
         throw refuse("path_bad");
       }
-      const stdout = await withGit(place, PATCH_SCRIPT, [path, from ?? ""], PATCH_WAIT_MS);
-      const patch = parsePatch(stdout, path);
-      if (patch === null) {
-        throw noChanges(place, stdout);
-      }
-      return patch;
+      const there = inRepo(place, repo);
+      const read = async (context: string): Promise<FilePatch> => {
+        const stdout = await withGit(there, PATCH_SCRIPT, [path, from ?? "", context], PATCH_WAIT_MS);
+        const patch = parsePatch(stdout, path);
+        if (patch === null) {
+          throw noChanges(there, stdout);
+        }
+        return patch;
+      };
+      const patch = await read(whole ? WHOLE_FILE : "");
+      return whole && patch.cut ? read("") : patch;
     },
   };
 }

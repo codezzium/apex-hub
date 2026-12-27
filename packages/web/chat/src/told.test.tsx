@@ -254,3 +254,187 @@ describe("moving running work to the background", () => {
     none([call, started()], { session: { ...session, readOnly: true } });
   });
 });
+
+describe("messages between sessions", () => {
+  const heard = (body: string, name: string | undefined = "release notes") =>
+    line({
+      type: "user",
+      message: { role: "user", content: "wrapped" },
+      isReplay: true,
+      isSynthetic: true,
+      origin: { kind: "peer", from: "uds:/tmp/1.sock", name, body },
+    });
+  const sends = (input: object) =>
+    line({
+      type: "assistant",
+      message: { content: [{ type: "tool_use", id: "t1", name: "SendMessage", input }] },
+    });
+  const answered = (outcome: object) =>
+    line({
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: [{ type: "text", text: JSON.stringify(outcome) }],
+          },
+        ],
+      },
+    });
+  const hold = (state: string, cause?: string) =>
+    line({
+      type: "system",
+      subtype: "peer_message_hold",
+      state,
+      message_uuid: "p1",
+      from_name: "release notes",
+      cause,
+    });
+  const card = (container: HTMLElement) => {
+    const found = container.querySelector(".ev-mail");
+    return {
+      title: found?.querySelector(".agent-title")?.textContent,
+      about: found?.querySelector(".agent-sub")?.textContent,
+      side: found?.querySelector(".agent-state")?.textContent,
+      state: found?.getAttribute("data-task"),
+      open: found?.querySelector("details")?.open,
+      body: found?.querySelector(".agent-body")?.textContent?.trim(),
+    };
+  };
+
+  test("a message that came says from whom, shows its first line, and holds the whole text folded", () => {
+    const container = render([heard("The **build** is green.\n\n- one\n- two")]);
+    expect(card(container)).toMatchObject({
+      title: "Gelen mesaj · release notes",
+      about: "The build is green.",
+      state: null,
+      open: false,
+    });
+    expect(container.querySelector(".ev-mail strong")?.textContent).toBe("build");
+    expect(container.querySelectorAll(".ev-mail li")).toHaveLength(2);
+    expect(card(container).side).toMatch(/\d\d:\d\d/);
+  });
+
+  test("what another session writes is never taken as markup of the page", () => {
+    const container = render([heard("<img src=x onerror=alert(1)> <b>hi</b>", "<i>x</i>")]);
+    expect(container.querySelector(".ev-mail img, .ev-mail b, .ev-mail i")).toBeNull();
+    expect(card(container).title).toBe("Gelen mesaj · <i>x</i>");
+  });
+
+  test("a message without a name says so", () => {
+    const container = render([
+      line({
+        type: "user",
+        message: { content: "x" },
+        isReplay: true,
+        origin: { kind: "peer", body: "hello" },
+      }),
+    ]);
+    expect(card(container)).toMatchObject({ title: "Gelen mesaj · başka bir oturum", about: "hello" });
+  });
+
+  test("a sent message goes from its way to sent", () => {
+    const call = sends({ to: "docs", message: "Is it green?", summary: "Ask" });
+    const container = render([call]);
+    expect(card(container)).toMatchObject({
+      title: "Giden mesaj · docs",
+      about: "Is it green?",
+      side: "",
+      state: "running",
+    });
+    expect(container.querySelector(".ev-mail .tool-spin")).not.toBeNull();
+    act(() => root?.unmount());
+    expect(card(render([call, answered({ success: true, message: "on its way" })]))).toMatchObject({
+      side: "gönderildi",
+      state: "completed",
+      body: "Is it green?",
+    });
+  });
+
+  test("a message that did not get through shows why at once, and keeps its text", () => {
+    const container = render([
+      sends({ to: "docs", message: "Is it green?" }),
+      answered({ success: false, message: "No agent named 'docs' is reachable." }),
+    ]);
+    expect(card(container)).toMatchObject({
+      about: "No agent named 'docs' is reachable.",
+      side: "gönderilemedi",
+      state: "failed",
+    });
+    expect(card(container).body).toContain("Is it green?");
+  });
+
+  test("a message cut off by a stop is neither sent nor failed", () => {
+    const container = render([
+      sends({ to: "docs", message: "Is it green?" }),
+      line({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted" }),
+    ]);
+    expect(card(container)).toMatchObject({ side: "", state: null });
+  });
+
+  test("a held message says why it waits, then why it was lost, and goes when it comes through", () => {
+    const wait = hold("held", "mode-mismatch");
+    expect(said(render([wait]))).toEqual([
+      "Bekletilen mesaj · release notes",
+      "Gönderen oturum izin sormadan çalıştığı için Claude onu okumadı. O oturumun modunu değiştirip yeniden gönder.",
+    ]);
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+    expect(said(render([wait, hold("dropped")]))[0]).toBe("Teslim edilmeyen mesaj · release notes");
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+    const through = render([wait, hold("released"), heard("now?")]);
+    expect(through.querySelector(".chat-notice")).toBeNull();
+    expect(card(through).about).toBe("now?");
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+    expect(said(render([hold("held")]))[1]).toBe(
+      "Claude'un ayarı başka oturumlardan gelen mesajları bekletiyor.",
+    );
+  });
+
+  test("what became of a sent message is a short line", () => {
+    const container = render([
+      line({
+        type: "system",
+        subtype: "informational",
+        level: "warning",
+        content:
+          "Cross-session message held by the receiving session (recipient: @docs). Claude in that session…",
+      }),
+    ]);
+    expect(container.querySelector(".ev-notice")?.textContent).toBe(
+      "docs mesajı bekletiyor, oradaki Claude henüz okumadı",
+    );
+  });
+
+  test("the notice changes in place while the page is open", () => {
+    const wait = hold("held", "mode-mismatch");
+    const container = render([wait]);
+    const more = [wait, hold("dropped")];
+    act(() =>
+      root?.render(
+        <ChatView
+          i18n={i18n}
+          session={session}
+          items={more}
+          loaded
+          older="none"
+          onLoadOlder={quiet}
+          onSend={quiet}
+          onInterrupt={quiet}
+          onStop={quiet}
+          onAnswer={quiet}
+          onToggleSidebar={quiet}
+          onOptions={quiet}
+          onRename={quiet}
+          onArchive={quiet}
+          onDelete={quiet}
+          onAccount={quiet}
+        />,
+      ),
+    );
+    expect(said(container)[0]).toBe("Teslim edilmeyen mesaj · release notes");
+  });
+});

@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ChangedFile, FilePatch, Worktree } from "@apex-hub/protocol";
+import type { ChangedFile, FilePatch, Repo, Workspace } from "@apex-hub/protocol";
 import { createI18n, LOCALES, type Locale } from "@apex-hub/web-kit";
 import { settleKit } from "@apex-hub/web-kit/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { ChangesPanel, type WorktreePort } from "./changes-panel";
+import { ChangesPanel } from "./changes-panel";
 import { CHANGES_PANEL_STRINGS } from "./changes-panel-strings";
 import { CHAT_STRINGS } from "./strings";
+import type { WorktreePort } from "./use-tree";
 
 let root: Root | null = null;
 
@@ -29,18 +30,26 @@ const file = (path: string, some: Partial<ChangedFile> = {}): ChangedFile => ({
   path,
   from: null,
   state: "modified",
+  part: "work",
   added: 1,
   removed: 1,
   ...some,
 });
-const tree = (files: ChangedFile[], some: Partial<Worktree> = {}): Worktree => ({
-  git: true,
+const repo = (name: string, files: ChangedFile[], some: Partial<Repo> = {}): Repo => ({
+  name,
   branch: "main",
   files,
   more: 0,
   inner: [],
+  problem: null,
   ...some,
 });
+const tree = (files: ChangedFile[], some: Partial<Repo> = {}): Workspace => ({
+  folder: "shop",
+  repos: [repo("", files, some)],
+  more: 0,
+});
+const NO_GIT: Workspace = { folder: "shop", repos: [], more: 0 };
 const patchOf = (path: string, now: string, some: Partial<FilePatch> = {}): FilePatch => ({
   path,
   patch: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -7 +7 @@\n-old\n+${now}\n`,
@@ -65,8 +74,9 @@ function waiting<T>(): Waiting<T> {
 
 interface Desk {
   readonly port: WorktreePort;
-  readonly lists: Waiting<Worktree>[];
+  readonly lists: Waiting<Workspace>[];
   readonly patches: {
+    readonly repo: string;
     readonly path: string;
     readonly from: string | null;
     readonly wait: Waiting<FilePatch>;
@@ -78,13 +88,13 @@ function desk(): Desk {
   const patches: Desk["patches"] = [];
   const port: WorktreePort = {
     list() {
-      const wait = waiting<Worktree>();
+      const wait = waiting<Workspace>();
       lists.push(wait);
       return wait.promise;
     },
-    patch(path, from) {
+    patch({ repo, path, from }) {
       const wait = waiting<FilePatch>();
-      patches.push({ path, from, wait });
+      patches.push({ repo, path, from, wait });
       return wait.promise;
     },
   };
@@ -98,11 +108,7 @@ function mount(port: WorktreePort, locale: Locale = "tr", onClose: () => void = 
   act(() => root?.render(<ChangesPanel i18n={i18nIn(locale)} port={port} onClose={onClose} />));
 }
 
-async function shown(
-  files: ChangedFile[],
-  some: Partial<Worktree> = {},
-  locale: Locale = "tr",
-): Promise<Desk> {
+async function shown(files: ChangedFile[], some: Partial<Repo> = {}, locale: Locale = "tr"): Promise<Desk> {
   const made = desk();
   mount(made.port, locale);
   await made.lists[0]?.settle(tree(files, some));
@@ -122,7 +128,11 @@ const inserted = (index = 0): string | null | undefined =>
 const counts = (): (string | null | undefined)[] =>
   folds().map((fold) => fold.querySelector(".change-count")?.textContent);
 const notes = (): (string | null)[] =>
-  [...document.body.querySelectorAll(".changes-files > p")].map((note) => note.textContent);
+  [...document.body.querySelectorAll(":is(.changes-files, .changes-body) > p")].map(
+    (note) => note.textContent,
+  );
+const folders = (): (string | null)[] =>
+  [...document.body.querySelectorAll(".changes-folder .changes-name")].map((name) => name.textContent);
 const turn = (index: number, open: boolean): void =>
   act(() => {
     const fold = folds()[index];
@@ -152,18 +162,19 @@ describe("the panel of changes", () => {
         fold.querySelector(".changes-state")?.textContent,
         fold.querySelector(".say")?.textContent,
         fold.querySelector("b")?.textContent,
-        fold.querySelector(".fold-line > code")?.textContent,
+        fold.querySelector("summary > code")?.textContent,
         fold.querySelector(".change-count")?.textContent,
         fold.open,
       ]),
     ).toEqual([
-      ["M", "değişti", "cart.ts", "src/app", "+12−3", false],
-      ["R", "adı değişti", "yeni ad.ts", "eski adı src/eski ad.ts", "", false],
+      ["!", "çakışıyor", "b>.ts", undefined, "+5", false],
+      ["D", "silindi", "eski.ts", undefined, "−8", false],
+      ["A", "yeni", "yeni.ts", undefined, "+100", false],
+      ["M", "değişti", "cart.ts", undefined, "+12−3", false],
       ["U", "yeni, git'e eklenmedi", "logo.png", undefined, "", false],
-      ["C", "çakışıyor", "b>.ts", "a/<b>x<", "+5", false],
-      ["A", "yeni", "yeni.ts", "b", "+100", false],
-      ["D", "silindi", "eski.ts", "b", "−8", false],
+      ["R", "adı değişti", "yeni ad.ts", "eski adı src/eski ad.ts", "", false],
     ]);
+    expect(folders()).toEqual(["a/<b>x<", "b", "src/app"]);
     expect(dialog()?.querySelector(".changes-state")?.getAttribute("aria-hidden")).toBe("true");
     expect(dialog()?.contains(document.activeElement)).toBe(true);
   });
@@ -270,8 +281,10 @@ describe("the panel of changes", () => {
       null,
     ]);
     act(() => root?.unmount());
-    await shown([], { git: false, branch: null }, "en");
-    expect(status()).toBe("Git does not track this folder.");
+    const { port, lists } = desk();
+    mount(port, "en");
+    await lists[0]?.settle(NO_GIT);
+    expect(status()).toBe("There is no git repository in this folder or right below it.");
     act(() => root?.unmount());
     await shown([], { more: 30 }, "en");
     expect([status(), notes()]).toEqual(["main30 files", ["Files not listed: 30"]]);
@@ -306,10 +319,8 @@ describe("the panel of changes", () => {
       inner: ["i\u202eç"],
     });
     const drawn = "a␊b␉\ufffdgnp.exe";
-    expect(names()).toEqual([drawn]);
-    expect(folds()[0]?.querySelector(".fold-line > code")?.textContent).toBe(
-      "çok\ufffdiş · eski adı eski␇.exe",
-    );
+    expect([names(), folders()]).toEqual([[drawn], ["çok\ufffdiş"]]);
+    expect(folds()[0]?.querySelector("summary > code")?.textContent).toBe("eski adı eski␇.exe");
     expect(dialog()?.querySelector(".changes-branch")?.textContent).toBe("fix\ufffdgnp");
     expect(notes()[0]).toEndWith(": i\ufffdç");
     turn(0, true);
@@ -346,6 +357,78 @@ describe("the panel of changes", () => {
       true,
       false,
     ]);
+  });
+
+  test("several repositories are listed one below the other, with what is staged and what clashes apart", async () => {
+    const { port, lists, patches } = desk();
+    mount(port);
+    await lists[0]?.settle({
+      folder: "projects",
+      more: 2,
+      repos: [
+        repo("", [file("README.md")]),
+        repo("api", [
+          file("app/clash.py", { part: "merge", state: "conflict" }),
+          file("README.md", { part: "staged", added: 4 }),
+          file("new.py", { part: "staged", state: "added" }),
+          file("app/work.py"),
+        ]),
+        repo("site", []),
+        repo("infra", [], { branch: null, problem: { problem: "git_slow", params: { machine: "dev box" } } }),
+      ],
+    });
+    expect(status()).toBe("6 depo5 dosya+8−5");
+    const sections = () =>
+      [...document.body.querySelectorAll(".changes-repo")].map((section) => [
+        section.querySelector("h3")?.textContent,
+        [...section.querySelectorAll("h4")].map((part) => part.textContent),
+        [...section.querySelectorAll(".fold b")].map((name) => name.textContent),
+      ]);
+    expect(sections()).toEqual([
+      ["projectsmain1", [], ["README.md"]],
+      [
+        "apimain4",
+        ["Çakışanlar1", "Commit'e hazır2", "Değişenler1"],
+        ["clash.py", "new.py", "README.md", "work.py"],
+      ],
+      ["sitemain", [], []],
+      ["infra", [], []],
+    ]);
+    expect(notes()).toHaveLength(2);
+    expect(notes()[0]).not.toBe("");
+    expect(notes()[1]).toBe("Listede olmayan depo: 2");
+    turn(0, true);
+    turn(3, true);
+    expect(patches.map(({ repo, path }) => [repo, path])).toEqual([
+      ["", "README.md"],
+      ["api", "README.md"],
+    ]);
+    await patches[1]?.wait.settle(patchOf("README.md", "from api"));
+    await patches[0]?.wait.settle(patchOf("README.md", "from the top"));
+    expect([inserted(0), inserted(3), counts()[0], counts()[3]]).toEqual([
+      "from the top",
+      "from api",
+      "+1−1",
+      "+1−1",
+    ]);
+    const fold = document.body.querySelectorAll<HTMLButtonElement>("h3 button")[1];
+    act(() => fold?.click());
+    expect([fold?.getAttribute("aria-expanded"), sections()[1]?.[2]]).toEqual(["false", []]);
+    act(() => fold?.click());
+    const press = (name: string) =>
+      act(() =>
+        [...document.body.querySelectorAll<HTMLButtonElement>(".changes-row > button")]
+          .filter(({ textContent }) => textContent?.startsWith(name))
+          .at(-1)
+          ?.click(),
+      );
+    press("app");
+    expect(sections()[1]?.[2]).toEqual(["clash.py", "new.py", "README.md"]);
+    press("Commit'e hazır");
+    expect(sections()[1]?.[2]).toEqual(["clash.py"]);
+    press("Commit'e hazır");
+    press("app");
+    expect(sections()[1]?.[2]).toHaveLength(4);
   });
 
   test("a list that cannot be read tells why, and what was there stays", async () => {
@@ -408,6 +491,6 @@ describe("the panel of changes", () => {
     const gaps = (texts: Readonly<Record<string, string>>) =>
       Object.entries(texts).map(([key, text]) => [key, (text.match(/\{\w+\}/g) ?? []).sort()]);
     expect(gaps(tr)).toEqual(gaps(en));
-    expect(Object.keys(en).every((key) => key.startsWith("chat.worktree."))).toBe(true);
+    expect(Object.keys(en).every((key) => /^chat\.(?:worktree|diff)\./.test(key))).toBe(true);
   });
 });

@@ -2,7 +2,7 @@ import type { Transport } from "@apex-hub/machine-ssh";
 import { stubTransport } from "@apex-hub/machine-ssh/testing";
 import { FILE_EXIT, FileMachine } from "@apex-hub/server-attachments/testing";
 import { DiskOfFiles, readsFile } from "@apex-hub/server-files/testing";
-import { entriesAnswer, patchAnswer, worktreeAnswer } from "./changes";
+import { entriesAnswer, patchAnswer, reposAnswer, worktreeAnswer } from "./changes";
 import { samplePicture } from "./samples";
 
 const TREE: Readonly<Record<string, readonly string[]>> = {
@@ -105,8 +105,14 @@ function fakeFiles(): DiskOfFiles {
   return files;
 }
 
-function outsideAnswer(claudeId: string, known: readonly string[]): string {
-  const name = (kind: string): string => `0000${kind}-0000-4000-8000-${claudeId.slice(-12)}`;
+export interface ToldRecord {
+  readonly known: readonly string[];
+  readonly wentOut: number;
+}
+
+function outsideAnswer(claudeId: string, { known, wentOut }: ToldRecord): string {
+  const name = (kind: string, time: number): string =>
+    `${kind}${String(time).padStart(7, "0")}-0000-4000-8000-${claudeId.slice(-12)}`;
   const at = (minutesAgo: number): string => new Date(Date.now() - minutesAgo * 60_000).toISOString();
   const turns = [
     ["a", "Sepetteki indirimi terminalden düzelttim, testleri çalıştırır mısın?", 9],
@@ -117,12 +123,15 @@ function outsideAnswer(claudeId: string, known: readonly string[]): string {
   const lines: object[] = known.map((uuid, index) => ({
     parentUuid: known[index - 1] ?? null,
     isSidechain: false,
-    type: "attachment",
+    type: "assistant",
+    message: { role: "assistant", content: [] },
     uuid,
   }));
   let parent = known.at(-1) ?? null;
-  for (const [kind, text, minutesAgo] of turns) {
-    const uuid = name(`000${kind}`);
+  const said = Array.from({ length: wentOut }, (_, time) =>
+    turns.map(([kind, text, ago]) => ({ kind, text, minutesAgo: ago + time * 7, uuid: name(kind, time) })),
+  ).flat();
+  for (const { kind, text, minutesAgo, uuid } of said) {
     const mine = kind === "a" || kind === "c";
     lines.push({
       parentUuid: parent,
@@ -136,13 +145,13 @@ function outsideAnswer(claudeId: string, known: readonly string[]): string {
     });
     parent = uuid;
   }
-  return `/apex-record\nfound 240\n${lines.map((line) => JSON.stringify(line)).join("\n")}\n/end\n`;
+  return `/apex-record\nfound 240 ${lines.length}-1\n${lines.map((line) => JSON.stringify(line)).join("\n")}\n/end\n`;
 }
 
 export function fakeMachine(
   user: string,
   disk: FileMachine,
-  known: (claudeId: string) => readonly string[] = () => [],
+  recordOf: (claudeId: string) => ToldRecord = () => ({ known: [], wentOut: 0 }),
 ): Transport {
   const files = fakeFiles();
   return stubTransport({
@@ -228,14 +237,17 @@ export function fakeMachine(
         );
       }
       if (command.includes("/apex-worktree") && !command.includes("/apex-patch")) {
-        return answer(worktreeAnswer());
+        return answer(worktreeAnswer(argumentsOf(command)[0] ?? ""));
       }
       if (command.includes("/apex-patch")) {
-        return answer(patchAnswer(argumentsOf(command).at(-2) ?? ""));
+        return answer(patchAnswer(argumentsOf(command)));
+      }
+      if (command.includes("/apex-repos")) {
+        return answer(reposAnswer(argumentsOf(command)[0] ?? ""));
       }
       if (command.includes("/apex-record")) {
-        const claudeId = argumentsOf(command).at(-2) ?? "";
-        return answer(outsideAnswer(claudeId, known(claudeId)));
+        const [claudeId = ""] = argumentsOf(command);
+        return answer(outsideAnswer(claudeId, recordOf(claudeId)));
       }
       if (command.includes("/apex-entries")) {
         return answer(entriesAnswer(argumentsOf(command).at(-1) ?? ""));

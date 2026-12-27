@@ -2,6 +2,7 @@ import {
   type ClassifiedLine,
   classifyLine,
   idText,
+  isEcho,
   type LimitHit,
   type PermissionUpdate,
 } from "@apex-hub/core-transcript";
@@ -273,6 +274,7 @@ export function claudeArgv(launch: ClaudeLaunch): string[] {
     "stream-json",
     "--verbose",
     "--include-partial-messages",
+    "--replay-user-messages",
     "--permission-prompt-tool",
     "stdio",
     "--permission-mode",
@@ -682,11 +684,15 @@ export class ClaudeRun {
       classified.controlResponseFor?.startsWith(QUIET) === true ||
       classified.controlResponseFor?.startsWith(COMMANDS_QUIET) === true ||
       classified.controlResponseFor?.startsWith(ASKED_QUIET) === true ||
-      (classified.kind === "system" && classified.subtype === "commands_changed")
+      (classified.kind === "system" && classified.subtype === "commands_changed") ||
+      isEcho(classified.json)
     );
   }
 
   private onQuiet(classified: ClassifiedLine): void {
+    if (classified.kind === "user") {
+      return;
+    }
     if (classified.controlResponseFor?.startsWith(ASKED_QUIET) === true) {
       this.questions.get(classified.controlResponseFor)?.(quietReplyOf(classified.json));
       return;

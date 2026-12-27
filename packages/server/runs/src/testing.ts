@@ -191,6 +191,7 @@ export class MemoryHost implements RunHostPort {
         },
         tickMs: this.tickMs,
         partial: spec.argv.includes("--include-partial-messages"),
+        replay: spec.argv.includes("--replay-user-messages"),
         ...modelsOption(this.modelsFor(token)),
         ...refusalOption(this.refusalFor(token)),
       },

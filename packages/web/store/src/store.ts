@@ -188,6 +188,7 @@ export interface HubStore {
   stopTask(sessionId: string, taskId: string): Promise<void>;
   toBackground(sessionId: string, toolUseId: string): Promise<void>;
   takeOutside(sessionId: string): Promise<OutsideTaken>;
+  lookOutside(sessionId: string): void;
   stop(sessionId: string): Promise<StopResult>;
   takeBack(sessionId: string, messageId?: string): Promise<TakenBack>;
   sendNow(sessionId: string, messageId: string): Promise<void>;
@@ -1056,6 +1057,9 @@ export function createHubStore(options: StoreOptions): HubStore {
     },
     async stopTask(sessionId, taskId) {
       await mutate("sessions.stopTask", { sessionId, taskId });
+    },
+    lookOutside(sessionId) {
+      read("sessions.lookOutside", { sessionId }).catch(() => undefined);
     },
     async takeOutside(sessionId) {
       return OutsideTakenSchema.parse(await mutate("sessions.takeOutside", { sessionId }));

@@ -130,13 +130,13 @@ describe.skipIf(env === null)("claude runs over SSH with the fake claude", () =>
         await until(() => store.texts().includes("slow done 20"), "caught up result");
         const results = store.lines.filter((l) => l.classified.isResult);
         expect(results).toHaveLength(1);
-        for (let i = 1; i < store.lines.length; i++) {
-          const previous = store.lines[i - 1]?.line;
-          const current = store.lines[i]?.line;
-          if (previous?.stream === "out" && current?.stream === "out") {
-            expect(current.from).toBe(previous.to);
-          }
-        }
+        const printed = store.lines.filter(({ line }) => line.stream === "out");
+        const gaps = printed.slice(1).flatMap(({ line }, index) => {
+          const before = printed[index];
+          const bytes = line.from - (before?.line.to ?? 0);
+          return bytes === 0 ? [] : [{ after: before?.classified.subtype, forward: bytes > 0 }];
+        });
+        expect(gaps).toEqual([{ after: "init", forward: true }]);
         await second.send("recall", randomUUID());
         await until(() => store.texts().includes("you said: slow 20"), "recall");
         await second.stop();

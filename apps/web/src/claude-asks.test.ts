@@ -4,7 +4,7 @@ import { claudeAsks } from "./claude-asks";
 
 const REWIND = { files: [], more: 0, added: 0, removed: 0, mark: "one" };
 const FILE = { id: "11111111-2222-4333-8444-555555555555", path: "/a", name: "a", size: 0 };
-const TREE = { git: true, branch: null, files: [], more: 0, inner: [] };
+const TREE = { folder: "shop", repos: [], more: 0 };
 
 describe("what the page asks about a running Claude", () => {
   test("a question is asked again after a dropped connection, an action never is", async () => {
@@ -42,7 +42,7 @@ describe("what the page asks about a running Claude", () => {
     await servers.list();
     await files.preview();
     await tree.list();
-    await tree.patch("a", null);
+    await tree.patch({ repo: "api", path: "a", from: null, whole: true });
     await asks.look("s", "a");
     await asks.offer("s", "a");
     const questions = asked.splice(0);

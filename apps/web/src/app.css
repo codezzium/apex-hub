@@ -12,6 +12,14 @@
   grid-template-columns: auto 1fr;
 }
 
+.workspace[data-aside] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.workspace[data-sidebar][data-aside] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
 .workspace[data-banner] {
   --away-height: 2.5rem;
   grid-template-rows: auto minmax(0, 1fr);
@@ -54,9 +62,37 @@
 }
 
 .workspace-main {
+  position: relative;
   min-width: 0;
   height: 100%;
   overflow: hidden;
+}
+
+.changes-side {
+  display: flex;
+  flex-direction: column;
+  width: clamp(24rem, 32vw, 44rem);
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+  background: var(--background);
+  view-transition-name: changes-side;
+}
+
+::view-transition-new(changes-side):only-child {
+  animation: changes-side-in var(--dur-slow) var(--ease-out) both;
+}
+
+::view-transition-old(changes-side):only-child {
+  animation: changes-side-in var(--dur) var(--ease-in-out) reverse both;
+}
+
+@keyframes changes-side-in {
+  from {
+    opacity: 0;
+    translate: 2rem 0;
+  }
 }
 
 @media (max-width: 46rem) {

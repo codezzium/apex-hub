@@ -1,0 +1,77 @@
+.out-place {
+  position: relative;
+  z-index: 1;
+  height: 0;
+}
+
+.out-card {
+  position: absolute;
+  inset: 2.75rem 0 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.125rem 0.75rem;
+  width: calc(100% - 2rem);
+  max-width: calc(var(--chat-width) - 2rem);
+  margin: 0 auto;
+  padding: 0.625rem 0.625rem 0.625rem 0.875rem;
+  border: 1px solid color-mix(in oklch, var(--warn) 45%, var(--border));
+  border-radius: calc(var(--radius) + 2px);
+  background: color-mix(in oklch, var(--warn) 8%, var(--background));
+  box-shadow: 0 6px 20px color-mix(in oklch, black 18%, transparent);
+  font-size: 0.875rem;
+  animation: kit-fade var(--dur) var(--ease-out) backwards;
+}
+
+.out-card > svg {
+  color: var(--warn);
+}
+
+.out-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.out-words > b {
+  display: block;
+  font-weight: 600;
+}
+
+.out-words > span {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.out-close {
+  width: 2rem;
+  height: 2rem;
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 46rem) {
+  .out-card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    width: calc(100% - 1rem);
+  }
+
+  .out-card > .out-get {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-self: start;
+    margin: 0.375rem 0 0.125rem;
+  }
+}
+
+@media (max-height: 30rem) {
+  .out-words > span {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .out-card > .out-get,
+  .out-close {
+    min-width: 2.25rem;
+    height: 2.25rem;
+  }
+}

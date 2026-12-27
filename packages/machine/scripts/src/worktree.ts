@@ -12,7 +12,7 @@ const BIG_FILE_MB = 16;
 const INNER_LIMIT = 20;
 const SLOW_PATCH = 3;
 
-const ENTER = `p=$1 f=\${2:-} o=\${3:-}
+const ENTER = `p=$1 f=\${2:-} o=\${3:-} c=\${4:+-U$4}
 case $p in "~") p=$HOME ;; "~/"*) p=$HOME/\${p#"~/"} ;; esac
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_LITERAL_PATHSPECS=1 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none
 leave() { printf '\\0${HEAD}\\0%s\\0${END}\\0' "$1"; exit 0; }
@@ -101,7 +101,7 @@ printf '${PATCH}\\0'
   $g "$@" diff-index --quiet $d "$b" -- "$f" \${o:+"$o"}
   e=$?
   if [ $e = 1 ]; then
-    $g "$@" diff-index -p $d "$b" -- "$f" \${o:+"$o"}
+    $g "$@" diff-index -p $c $d "$b" -- "$f" \${o:+"$o"}
     e=$?
   elif [ $e = 0 ] && { [ -f "./$f" ] || [ -L "./$f" ]; }; then
     $g "$@" ls-files -o --exclude-standard --error-unmatch -- "$f" >/dev/null
@@ -126,11 +126,13 @@ exit 0
 `;
 
 type ChangeState = "added" | "modified" | "deleted" | "renamed" | "untracked" | "conflict";
+type ChangePart = "merge" | "staged" | "work";
 
 interface ChangedFile {
   readonly path: string;
   readonly from: string | null;
   readonly state: ChangeState;
+  readonly part: ChangePart;
   readonly added: number | null;
   readonly removed: number | null;
 }
@@ -162,11 +164,12 @@ type Lines = Pick<ChangedFile, "added" | "removed" | "from">;
 interface Seen {
   readonly path: string;
   readonly state: ChangeState;
+  readonly part: ChangePart;
   readonly sameMode: boolean;
 }
 
 const CLOSING = /^\/(\d{1,3})\/(\d{1,12})$/;
-const TRACKED = /^1 \S\S \S{4} (\d{6}) \d{6} (\d{6}) [0-9a-f]+ [0-9a-f]+ ([\s\S]+)$/;
+const TRACKED = /^1 \S(\S) \S{4} (\d{6}) \d{6} (\d{6}) [0-9a-f]+ [0-9a-f]+ ([\s\S]+)$/;
 const UNMERGED = /^u \S\S \S{4} (?:\d{6} ){4}(?:[0-9a-f]+ ){3}([\s\S]+)$/;
 const UNTRACKED = /^\? ([\s\S]+)$/;
 const INNER = /^S ([\s\S]+)$/;
@@ -222,15 +225,16 @@ function stateOf(before: string | undefined, now: string | undefined): ChangeSta
 }
 
 function seenIn(record: string, prefix: string): Seen | null {
-  const [, before, now, tracked] = TRACKED.exec(record) ?? [];
+  const [, unstaged, before, now, tracked] = TRACKED.exec(record) ?? [];
   const unmerged = UNMERGED.exec(record)?.[1];
   const whole = tracked ?? unmerged ?? UNTRACKED.exec(record)?.[1];
   const state =
     tracked !== undefined ? stateOf(before, now) : unmerged !== undefined ? "conflict" : "untracked";
+  const part = state === "conflict" ? "merge" : unstaged === "." ? "staged" : "work";
   const path = whole?.startsWith(prefix) === true ? whole.slice(prefix.length) : "";
   return state === null || path === "" || path.length > PATH_CHARS
     ? null
-    : { path, state, sameMode: before === now };
+    : { path, state, part, sameMode: before === now };
 }
 
 function filesOf(
@@ -246,7 +250,7 @@ function filesOf(
     seen.flatMap(({ path, state }) => (state === "added" ? (lines.get(path)?.from ?? []) : [])),
   );
   const files = new Map<string, ChangedFile>();
-  for (const { path, state, sameMode } of seen) {
+  for (const { path, state, part, sameMode } of seen) {
     const { added = null, removed = null, from = null } = lines.get(path) ?? {};
     const nothing = !lines.has(path) || (added === 0 && removed === 0);
     const reverted = state === "modified" && sameMode && allCounted && nothing;
@@ -255,8 +259,8 @@ function filesOf(
       files.set(
         path,
         state === "added" && from !== null
-          ? { path, from, state: "renamed", added, removed }
-          : { path, from: null, state, added, removed },
+          ? { path, from, state: "renamed", part, added, removed }
+          : { path, from: null, state, part, added, removed },
       );
     }
   }

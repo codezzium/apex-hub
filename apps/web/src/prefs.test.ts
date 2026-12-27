@@ -8,6 +8,16 @@ const folds = (closed: readonly string[] = [], opened: readonly string[] = []) =
 });
 
 describe("layout prefs", () => {
+  test("the changed files beside the chat are closed until they are opened", () => {
+    const prefs = memoryPrefs();
+    expect(prefs.changes()).toBe(false);
+    prefs.setChanges(true);
+    expect(prefs.changes()).toBe(true);
+    prefs.setChanges(false);
+    expect(prefs.changes()).toBe(false);
+    expect(browserPrefs({ getItem: () => "maybe", setItem: () => undefined }).changes()).toBe(false);
+  });
+
   test("keep the side bar, the folders, the view of the list and the order by hand", () => {
     const prefs = memoryPrefs();
     expect([prefs.sidebar(), prefs.folds(), prefs.view(), prefs.order()]).toEqual([

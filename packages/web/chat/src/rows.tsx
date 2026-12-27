@@ -4,6 +4,7 @@ import {
   changesOf,
   type Denial,
   type FormValue,
+  MAIL_TOOL,
   opOfKey,
   type Picture,
   questionsOf,
@@ -43,6 +44,7 @@ import {
   ListTodo,
   LoaderCircle,
   type LucideIcon,
+  Mail,
   Minimize2,
   Pencil,
   Search,
@@ -56,6 +58,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  type ComponentType,
   memo,
   type ReactNode,
   type SyntheticEvent,
@@ -71,6 +74,7 @@ import { fileSize } from "./files";
 import { FormCard } from "./form-card";
 import { KeepLines } from "./keep-line";
 import { LinkedText } from "./linked-text";
+import { MailCard, SentMail } from "./mail-card";
 import { DraftMarkdown, Markdown } from "./markdown";
 import { AnswerActs, type MessageActions, MessageBar, MessageMenu } from "./message-menu";
 import {
@@ -86,7 +90,7 @@ import {
   unreachedOf,
 } from "./notices";
 import { modelName } from "./options";
-import { type TaskOutputProps, TaskOutputView } from "./task-output";
+import type { TaskOutputProps } from "./task-output";
 import { canMove, MoveButton, type ToBackground } from "./to-background";
 
 const TOOL_ICONS: Readonly<Record<string, LucideIcon>> = {
@@ -107,6 +111,7 @@ const TOOL_ICONS: Readonly<Record<string, LucideIcon>> = {
   Agent: Bot,
   Monitor: Eye,
   TodoWrite: ListTodo,
+  [MAIL_TOOL]: Mail,
 };
 
 const iconOf = (tool: string): LucideIcon =>
@@ -528,8 +533,9 @@ function TaskCard({
           actions.outputs === undefined ||
           task === undefined ||
           task.taskId === "" ? null : (
-            <TaskOutputView
-              {...actions.outputs}
+            <actions.outputs.View
+              port={actions.outputs.port}
+              sessionId={actions.outputs.sessionId}
               i18n={i18n}
               taskId={task.taskId}
               running={state === "running"}
@@ -548,6 +554,10 @@ function TaskCard({
       {onMove === undefined ? null : <MoveButton i18n={i18n} toolUseId={row.toolUseId} onMove={onMove} />}
     </li>
   );
+}
+
+export interface OutputPlace extends Pick<TaskOutputProps, "port" | "sessionId"> {
+  readonly View: ComponentType<TaskOutputProps>;
 }
 
 const OUTCOME_ICONS = { allowed: ShieldCheck, denied: ShieldX, withdrawn: ShieldMinus } as const;
@@ -734,7 +744,7 @@ export interface RowActions extends NoticeActions, MessageActions {
   readonly accountName?: (id: string | null) => string | null;
   readonly folder?: string;
   readonly planning?: boolean;
-  readonly outputs?: Pick<TaskOutputProps, "port" | "sessionId"> | undefined;
+  readonly outputs?: OutputPlace | undefined;
   readonly isOpen?: (key: string) => boolean | undefined;
   readonly setOpen?: (key: string, open: boolean) => void;
   readonly agentSteps?: (card: ToolRow) => readonly AgentStep[];
@@ -924,6 +934,18 @@ function noticeCard(
           text={i18n.t("chat.compact.failedNext")}
         />
       );
+    case "peer_held": {
+      const state = field(data, "state");
+      return state === "released" ? null : (
+        <NoticeCard
+          i18n={i18n}
+          title={i18n.t(state === "dropped" ? "chat.mail.dropped" : "chat.mail.held", {
+            name: idOrNull(field(data, "from")) ?? i18n.t("chat.mail.someone"),
+          })}
+          text={i18n.t(field(data, "modes") === true ? "chat.mail.heldNext" : "chat.mail.heldRule")}
+        />
+      );
+    }
     case "model_changed": {
       const from = modelOf(field(data, "from"));
       const to = modelOf(field(data, "to"));
@@ -942,7 +964,12 @@ function noticeCard(
   }
 }
 
-const STANDING: ReadonlySet<string> = new Set(["prompt_blocked", "compact_failed", "model_changed"]);
+const STANDING: ReadonlySet<string> = new Set([
+  "prompt_blocked",
+  "compact_failed",
+  "model_changed",
+  "peer_held",
+]);
 const REASON_CHARS = 400;
 
 function reasonGiven(value: unknown): { readonly said: string; readonly details?: string } {
@@ -1079,6 +1106,10 @@ export function noticeLabel(
   }
   if (subtype === "wakeup") {
     return i18n.t(field(data, "source") === "loop_wakeup" ? "chat.notice.loopWakeup" : "chat.notice.wakeup");
+  }
+  if (subtype === "mail_news") {
+    const name = idOrNull(field(data, "to")) ?? i18n.t("chat.mail.someone");
+    return i18n.t(`chat.mail.news.${idOrNull(field(data, "state"))}`, { name });
   }
   if (subtype === "claude_says") {
     return reasonGiven(field(data, "text")).said;
@@ -1412,6 +1443,12 @@ export const ChatRow = memo(function ChatRow({
       if (row.name === ADVISOR) {
         return <AdvisorRow row={row} i18n={i18n} slot={slot} fold={fold} />;
       }
+      if (row.mail !== undefined) {
+        const denied = row.denied === undefined ? undefined : deniedText(i18n, row.denied);
+        return (
+          <SentMail i18n={i18n} row={row} mail={row.mail} denied={denied} slot={slot} fold={fold(row.key)} />
+        );
+      }
       const Icon = iconOf(row.name);
       if (hasCard(row)) {
         return <TaskCard row={row} i18n={i18n} actions={actions} slot={slot} fold={fold} />;
@@ -1463,6 +1500,16 @@ export const ChatRow = memo(function ChatRow({
         </li>
       );
     }
+    case "peer":
+      return (
+        <MailCard
+          slot={slot}
+          fold={fold(row.key)}
+          title={i18n.t("chat.mail.from", { name: row.from ?? i18n.t("chat.mail.someone") })}
+          text={row.text}
+          side={formatMoment(i18n, row.at)}
+        />
+      );
     case "permission":
       return <RequestCard row={row} i18n={i18n} actions={actions} slot={slot} fold={fold} asking={asking} />;
     case "result": {

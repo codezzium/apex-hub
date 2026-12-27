@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ErrorDetailSchema } from "./errors";
+import { OutsideSeenSchema } from "./outside";
 import { FileModeSchema } from "./settings";
 
 export const SESSION_STATUSES = [
@@ -158,6 +159,7 @@ export const SessionStateSchema = z.object({
   said: z.string().default(""),
   updatedAt: z.number().optional(),
   problem: ErrorDetailSchema.optional(),
+  outside: OutsideSeenSchema.optional(),
 });
 export type SessionStateWire = z.infer<typeof SessionStateSchema>;
 

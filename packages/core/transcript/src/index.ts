@@ -6,6 +6,7 @@ export * from "./escapes";
 export * from "./file-refs";
 export * from "./forms";
 export * from "./idea";
+export { isEcho, MAIL_TOOL, type Mail } from "./mail";
 export * from "./mcp";
 export * from "./offers";
 export * from "./outside";

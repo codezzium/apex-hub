@@ -84,8 +84,12 @@ export function registerAsks(
   });
   ops.register("patch", {
     realm: "user",
-    input: Ref.extend({ path: Path, from: Path.nullable().default(null) }),
-    handler: ({ sessionId, path, from }, { principal }) =>
-      asks.patch(placeOf(principal.id, sessionId), path, from),
+    input: Ref.extend({
+      repo: z.string().max(4096).default(""),
+      path: Path,
+      from: Path.nullable().default(null),
+      whole: z.boolean().default(false),
+    }),
+    handler: ({ sessionId, ...asked }, { principal }) => asks.patch(placeOf(principal.id, sessionId), asked),
   });
 }

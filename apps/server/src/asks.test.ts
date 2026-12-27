@@ -6,10 +6,11 @@ import type {
   FilePatch,
   McpList,
   McpSignIn,
+  Repo,
   Rewind,
   SessionStateWire,
   TaskOutput,
-  Worktree,
+  Workspace,
 } from "@apex-hub/protocol";
 import { FLEET } from "@apex-hub/server-fleet";
 import { FAKE_MCP_SECRET } from "@apex-hub/server-runs/testing";
@@ -142,11 +143,16 @@ describe("what the hub asks a running claude", () => {
       const { hub, ask, refused, other } = await start("/srv/it's a shop");
       const commands: string[] = [];
       let stdout = "";
+      let below: string[] = [];
       let lost: "before" | "after" | "answer" | null = null;
       const waits: (number | undefined)[] = [];
       hub.service(FLEET).setConnector(() =>
         stubTransport({
           exec: async (command, options) => {
+            if (command.includes("/apex-repos") && lost === null) {
+              const found = ["", "/apex-repos", "ok", ...below, "/0", "/end", ""].join("\0");
+              return { code: 0, signal: null, lost: false, stdout: found, stderr: "" };
+            }
             commands.push(command);
             waits.push(options?.timeoutMs);
             if (lost !== "before") {
@@ -176,14 +182,29 @@ describe("what the hub asks a running claude", () => {
         "/end",
         "",
       ].join("\0");
-      expect(await ask<Worktree>("worktree")).toEqual({
-        git: true,
+      const notes: Omit<Repo, "name"> = {
         branch: "main",
-        files: [{ path: "notes.txt", from: null, state: "untracked", added: 2, removed: 0 }],
+        files: [{ path: "notes.txt", from: null, state: "untracked", part: "work", added: 2, removed: 0 }],
         more: 0,
         inner: [],
+        problem: null,
+      };
+      expect(await ask<Workspace>("worktree")).toEqual({
+        folder: "it's a shop",
+        repos: [{ name: "", ...notes }],
+        more: 0,
       });
-      expect(commands[0]?.endsWith(` apex '/srv/it'\\''s a shop'`)).toBe(true);
+      below = ["api"];
+      expect((await ask<Workspace>("worktree")).repos).toEqual([
+        { name: "", ...notes },
+        { name: "api", ...notes },
+      ]);
+      below = [];
+      expect(commands.splice(0).map((command) => command.slice(command.lastIndexOf(" apex ")))).toEqual([
+        ` apex '/srv/it'\\''s a shop'`,
+        ` apex '/srv/it'\\''s a shop'`,
+        ` apex '/srv/it'\\''s a shop/api'`,
+      ]);
       stdout = "/apex-patch\0@@ -0,0 +1 @@\n+hello\n\u00000\0/end\0";
       const patch = await ask<FilePatch>("patch", { path: "notes.txt", from: null });
       expect([patch.path, patch.patch, patch.cut, patch.binary]).toEqual([
@@ -192,12 +213,13 @@ describe("what the hub asks a running claude", () => {
         false,
         false,
       ]);
-      expect(commands[1]?.endsWith(" 'notes.txt' ''")).toBe(true);
+      expect(commands[0]?.endsWith(" 'notes.txt' '' ''")).toBe(true);
+      expect(await refused("patch", { repo: "../api", path: "notes.txt" })).toBe("path_bad");
       for (const path of ["../secret", "/etc/passwd", "a/../../b", "a\nb"]) {
         expect(await refused("patch", { path })).toBe("path_bad");
         expect(await refused("patch", { path: "notes.txt", from: path })).toBe("path_bad");
       }
-      expect(commands).toHaveLength(2);
+      expect(commands).toHaveLength(1);
       const reasons = { missing: "folder_gone", owner: "git_owner", slow: "git_slow", odd: "no_worktree" };
       for (const [word, reason] of Object.entries(reasons)) {
         stdout = `\0/apex-worktree\0${word}\0/end\0`;
@@ -213,7 +235,8 @@ describe("what the hub asks a running claude", () => {
       const both = async () => [await refused("worktree"), await refused("patch", { path: "a" })];
       lost = "answer";
       expect(await both()).toEqual(["machine_lost", "machine_lost"]);
-      expect(waits.slice(-2)).toEqual([60_000, 45_000]);
+      const [listing = 0, finding, reading] = waits.slice(-3);
+      expect([listing > 59_000, finding, reading]).toEqual([true, 20_000, 45_000]);
       lost = "after";
       expect(await both()).toEqual(["git_slow", "git_slow"]);
       lost = "before";

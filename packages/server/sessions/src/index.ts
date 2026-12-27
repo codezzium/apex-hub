@@ -25,8 +25,8 @@ import sessionsSql from "./migrations/0001-sessions.sql" with { type: "text" };
 import forksSql from "./migrations/0002-forks.sql" with { type: "text" };
 import pinnedSql from "./migrations/0003-pinned.sql" with { type: "text" };
 import inFolderSql from "./migrations/0004-pinned-in-folder.sql" with { type: "text" };
-import { createTakeIn } from "./outside";
-import { createSessions, hostBlock, SESSIONS } from "./sessions";
+import { createOutsideWatch } from "./outside";
+import { createSessions, hostBlock, SESSIONS, type Session } from "./sessions";
 
 export * from "./sessions";
 
@@ -89,12 +89,28 @@ export const sessionsModule = defineServerModule({
       createAsks({ runs, fleet, projections: ctx.services.use(PROJECTIONS) }),
       sessions.placeOf,
     );
-    const takeIn = createTakeIn({
+    const outside = createOutsideWatch({
       runs,
       fleet,
       journal: ctx.services.use(JOURNAL),
       projections: ctx.services.use(PROJECTIONS),
+      now: () => ctx.clock.now(),
+      told: (sessionId) => {
+        void ctx.hooks.emit("sessionState", { sessionId });
+      },
     });
+    const lookOutside = async (userId: string, { id, grantId, claudeSessionId }: Session): Promise<void> => {
+      if (!runs.claudeKnows(id) || fleet.problemOf(grantId) !== null) {
+        return;
+      }
+      try {
+        await outside.glance(sessions.placeOf(userId, id), claudeSessionId);
+      } catch (error) {
+        if (!(error instanceof HubError)) {
+          ctx.log.warn("could not look for messages from outside", { sessionId: id, error });
+        }
+      }
+    };
     const looking = new Set<string>();
     const lookAgain = (userId: string, grantId: string): void => {
       const grant = fleet.grant(grantId);
@@ -164,6 +180,17 @@ export const sessionsModule = defineServerModule({
       handler: ({ sessionId, ...from }, call) =>
         forks.next(call.principal.id, () => sessions.fork(call.principal.id, sessionId, from)),
     });
+    ctx.ops.register("lookOutside", {
+      realm: "user",
+      input: Ref,
+      handler: ({ sessionId }, { principal }) => {
+        const session = sessions.get(principal.id, sessionId);
+        if (!session.readOnly && !session.archived) {
+          void lookOutside(principal.id, session);
+        }
+        return null;
+      },
+    });
     ctx.ops.register("takeOutside", {
       realm: "user",
       mutation: true,
@@ -175,7 +202,7 @@ export const sessionsModule = defineServerModule({
             return { messages: 0, working: false, older: false, apart: 0 };
           }
           const { claudeSessionId } = sessions.get(principal.id, sessionId);
-          const taken = await takeIn(place, claudeSessionId);
+          const taken = await outside.take(place, claudeSessionId);
           if (taken.messages > 0) {
             void ctx.hooks.emit("sessionState", { sessionId });
             void ctx.hooks.emit("sessionChanged", {
@@ -227,7 +254,9 @@ export const sessionsModule = defineServerModule({
         if (call.opId === undefined || !UUID.test(call.opId)) {
           throw new HubError("invalid", "sending needs a lower-case UUID as opId");
         }
-        return sessions.send(call.principal.id, args.sessionId, args.text, call.opId, args.files);
+        const sent = sessions.send(call.principal.id, args.sessionId, args.text, call.opId, args.files);
+        outside.over(args.sessionId);
+        return sent;
       },
     });
     ctx.ops.register("held", {

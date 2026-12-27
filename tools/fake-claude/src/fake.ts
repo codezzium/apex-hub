@@ -16,6 +16,7 @@ export interface FakeOptions {
   readonly newId: () => string;
   readonly tickMs: number;
   readonly partial?: boolean;
+  readonly replay?: boolean;
   readonly rateInfo?: object;
   readonly refusal?: string;
   readonly models?: readonly Json[];
@@ -33,6 +34,8 @@ interface Pending {
   readonly uuid: string | null;
   readonly text: string;
   readonly received?: string;
+  readonly content?: unknown;
+  readonly peer?: Json;
 }
 
 interface FakeTask {
@@ -92,6 +95,18 @@ function readContent(content: unknown): Omit<Pending, "uuid"> {
         received: ["Claude got these parts, in this order:", "", ...parts.map(describePart)].join("\n"),
       };
 }
+
+const FAKE_SOCKET = "uds:/run/user/1000/cc-socks/4242.sock";
+const HELD_TICKS = 100;
+
+const peerOrigin = (from: string, body: string, more: Json = {}): Json => ({
+  kind: "peer",
+  from: FAKE_SOCKET,
+  name: from,
+  fromMode: "prompting",
+  body,
+  ...more,
+});
 
 const FILLER = [
   "The **change** keeps the reader's place and moves the `scrollTop` only when the list grows above it.",
@@ -251,6 +266,10 @@ export const FAKE_HELP = [
   "- `handover` starts an answer that another model takes over",
   "- `/compact` compacts the conversation, `/compact fail` and `nocompact` cannot",
   "- `/rename <name>` gives the session a name",
+  "- `peer <text>` brings a message from another session, `peernow <text>` while Claude works",
+  "- `held` brings one that waits until the mode changes, `held drop` one that is thrown away",
+  "- `send <session> <text>` writes to another session, `sendfail <session> <text>` cannot",
+  "- `outside` lets the conversation go on outside the hub; open the session again to see it",
   "- a message with files is answered with the parts Claude got",
   "- anything else is echoed back",
 ].join("\n");
@@ -280,6 +299,7 @@ export class FakeClaude {
   private mcp: FakeMcp | null = null;
   private readonly checkpoints = new FakeCheckpoints();
   private readonly shells = new Map<string, FakeShell>();
+  private held: { readonly id: string; readonly timer: ReturnType<typeof setTimeout> } | null = null;
   honoursUltracode = true;
 
   constructor(
@@ -344,7 +364,7 @@ export class FakeClaude {
       return;
     }
     const inner = isObject(message.message) ? message.message : {};
-    this.queue.push({ uuid, ...readContent(inner.content) });
+    this.queue.push({ uuid, ...readContent(inner.content), content: inner.content });
     this.lifecycle(uuid, "queued");
     if (!this.busy) {
       void this.drain();
@@ -610,6 +630,108 @@ export class FakeClaude {
     }
     this.permissionMode = mode;
     this.system("status", { status: null, permissionMode: mode });
+    this.release("released");
+  }
+
+  private hold(ticks: number): void {
+    this.release("dropped");
+    const id = this.options.newId();
+    const timer = setTimeout(() => this.release("dropped"), ticks * this.options.tickMs);
+    this.held = { id, timer };
+    this.system("peer_message_hold", {
+      state: "held",
+      message_uuid: id,
+      from: FAKE_SOCKET,
+      from_name: "release notes",
+      cause: "mode-mismatch",
+      hold_id: id,
+      can_deliver: true,
+    });
+  }
+
+  private release(state: "released" | "dropped"): void {
+    if (this.held === null) {
+      return;
+    }
+    const { id, timer } = this.held;
+    this.held = null;
+    clearTimeout(timer);
+    this.system("peer_message_hold", {
+      state,
+      message_uuid: id,
+      from: FAKE_SOCKET,
+      from_name: "release notes",
+      hold_id: id,
+      ...(state === "dropped" ? { outcome: "discarded" } : {}),
+    });
+    if (state === "released") {
+      this.hear("release notes", "Is the build green now?");
+    }
+  }
+
+  private hear(from: string, body: string): void {
+    this.queue.push({ uuid: null, text: `__peer ${body}`, peer: peerOrigin(from, body) });
+    if (!this.busy) {
+      void this.drain();
+    }
+  }
+
+  private echo({ uuid, text, content, peer }: Pending): void {
+    if (this.options.replay !== true || (uuid === null && peer === undefined)) {
+      return;
+    }
+    const tag = `<cross-session-message from="${FAKE_SOCKET}" from-name="${String(peer?.name)}">`;
+    this.io.emit({
+      type: "user",
+      message: {
+        role: "user",
+        content:
+          peer !== undefined
+            ? `Another Claude session sent a message:\n${tag}\n${String(peer.body)}\n</cross-session-message>\n\nThis came from another Claude session.`
+            : text.startsWith("/")
+              ? `<command-name>${text.split(" ")[0]}</command-name>`
+              : content,
+      },
+      parent_tool_use_id: null,
+      isReplay: true,
+      ...(peer === undefined ? {} : { isSynthetic: true, origin: peer }),
+      ...this.base(),
+      ...(uuid === null ? {} : { uuid }),
+    });
+  }
+
+  private handBack(report: string): void {
+    if (this.options.replay === true) {
+      const body = `[Subagent hand-back] The report follows:\n  ${report}`;
+      this.io.emit({
+        type: "user",
+        message: { role: "user", content: `<agent-message from="a1">\n${body}\n</agent-message>` },
+        parent_tool_use_id: null,
+        isReplay: true,
+        isSynthetic: true,
+        origin: peerOrigin("agent", body, { from: "a1", senderTaskId: "a1" }),
+        ...this.base(),
+      });
+    }
+  }
+
+  private async mail(to: string, message: string, fails: boolean): Promise<void> {
+    const toolUseId = this.toolUse("SendMessage", {
+      to,
+      message,
+      summary: "Ask the other session",
+      type: "message",
+      recipient: to,
+      recipient_kind: "name",
+      content: message.slice(0, 50),
+    });
+    for (let step = 0; step < 3 && this.interruptRequest === null; step++) {
+      await this.sleep();
+    }
+    const outcome = fails
+      ? { success: false, message: `No agent named '${to}' is reachable.` }
+      : { success: true, message: `“Ask the other session” → ${to} (another Claude session)` };
+    this.toolResult(toolUseId, [{ type: "text", text: JSON.stringify(outcome) }], null, outcome);
   }
 
   private takeUpdates(answer: Json): void {
@@ -1185,6 +1307,7 @@ export class FakeClaude {
       apiKeySource: "none",
       ...this.base(),
     });
+    this.echo(item);
     if (item.text.trim() === "logout") {
       this.signedOut = true;
     }
@@ -1420,6 +1543,7 @@ export class FakeClaude {
       });
       this.assistant("loop scheduled");
     } else if (command === "__report") {
+      this.handBack(argument);
       await this.sleep();
       this.assistant(`The background task finished: ${argument}`);
     } else if (command === "__event") {
@@ -1574,6 +1698,38 @@ export class FakeClaude {
     } else if (command === "/effort" && argument !== "") {
       this.effort = argument === "auto" ? null : argument;
       this.assistant(`Set effort level to ${argument} (this session only)`);
+    } else if (command === "peer") {
+      this.assistant("I wait for the other session.");
+      setTimeout(
+        () => this.hear("release notes", argument || "Is the build green?"),
+        3 * this.options.tickMs,
+      );
+    } else if (command === "peernow") {
+      const toolUseId = this.toolUse("Bash", { command: "bun test", description: "Run the tests" });
+      await this.sleep();
+      await this.sleep();
+      this.toolResult(toolUseId, "12 pass");
+      this.echo({
+        uuid: null,
+        text: "",
+        peer: peerOrigin("release notes", argument || "Is the build green?"),
+      });
+      await this.sleep();
+      this.assistant("The tests pass, and I read the message of the other session.");
+    } else if (command === "__peer") {
+      await this.sleep();
+      this.assistant(`The other session says: ${argument}`);
+    } else if (command === "held") {
+      this.assistant("I wait for the other session.");
+      setTimeout(() => this.hold(argument === "drop" ? 3 : HELD_TICKS), 2 * this.options.tickMs);
+    } else if (command === "send" || command === "sendfail") {
+      const [to = "release notes", ...words] = rest;
+      await this.mail(to.replaceAll("_", " "), words.join(" ") || "Is the build green?", command !== "send");
+      if (this.interruptRequest !== null) {
+        this.finishInterrupted(item);
+        return;
+      }
+      this.assistant(command === "send" ? "The message is on its way." : "The message did not get through.");
     } else if (command === "/rename") {
       await this.sleep();
       const title = argument === "" ? "named-by-claude" : argument;
@@ -1712,7 +1868,7 @@ export class FakeClaude {
       item.uuid,
       OPTION_COMMANDS.has(command)
         ? { result: "", num_turns: 0, local_command: command.slice(1) }
-        : { result: "ok" },
+        : { result: "ok", ...(item.peer === undefined ? {} : { origin: item.peer }) },
     );
     this.lifecycle(item.uuid, "completed");
     if (item.uuid !== null) {

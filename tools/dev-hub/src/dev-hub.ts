@@ -23,7 +23,7 @@ import {
   troubledTransport,
   troubledVault,
 } from "./failures";
-import { fakeDisk, fakeMachine } from "./folders";
+import { fakeDisk, fakeMachine, type ToldRecord } from "./folders";
 import { samplePdf, samplePicture } from "./samples";
 
 export interface DevHubOptions {
@@ -120,13 +120,20 @@ export async function startDevHub(options: DevHubOptions): Promise<DevHub> {
   host.now = () => Date.now();
   hub.service(ACCOUNTS).setLoginTransport((grantId) => troubledSetupToken(troubles, grantId, devToken()));
   const disk = fakeDisk();
-  hub.service(FLEET).setConnector((target) =>
-    troubledTransport(
-      troubles,
-      target,
-      fakeMachine(target.user, disk, (id) => host.transcripts.get(id) ?? []),
+  const recordOf = (claudeId: string): ToldRecord => ({
+    known: host.transcripts.get(claudeId) ?? [],
+    wentOut: [...host.specs].reduce(
+      (times, [runId, { argv }]) =>
+        times +
+        (argv.includes(claudeId)
+          ? (host.runs.get(runId)?.inputs.filter((line) => line.includes('"text":"outside"')).length ?? 0)
+          : 0),
+      0,
     ),
-  );
+  });
+  hub
+    .service(FLEET)
+    .setConnector((target) => troubledTransport(troubles, target, fakeMachine(target.user, disk, recordOf)));
   await hub.start();
 
   const auth = hub.service(AUTH);

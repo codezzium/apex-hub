@@ -2,6 +2,7 @@ import { FORM_TOOL, type SentFile, sentFilesOf } from "@apex-hub/protocol";
 import { withoutEscapes, withoutLoginAdvice } from "./escapes";
 import { toolFile } from "./file-refs";
 import { IDEA_KIND } from "./idea";
+import { heldMessageIn, MAIL_TOOL, type Mail, mailNewsIn, mailOf, peerMessageIn, sentIn } from "./mail";
 import { offersOf, type PermissionOffer, suggestedUpdates } from "./offers";
 import { answersOf } from "./questions";
 import { readableResult } from "./results";
@@ -29,6 +30,7 @@ const PRESENTED_SYSTEM: ReadonlySet<string> = new Set([
   "api_retry",
   "informational",
   "model_refusal_fallback",
+  "peer_message_hold",
 ]);
 
 const PRESENTED_NOTICES: ReadonlySet<string> = new Set([
@@ -147,6 +149,15 @@ export type Row =
       readonly task?: TaskInfo;
       readonly trail?: readonly AgentStep[];
       readonly earlier?: number;
+      readonly mail?: Mail;
+    }
+  | {
+      readonly type: "peer";
+      readonly key: string;
+      readonly seq: number;
+      readonly at: number;
+      readonly from: string | null;
+      readonly text: string;
     }
   | {
       readonly type: "permission";
@@ -308,6 +319,7 @@ const SUMMARY_FIELDS: Readonly<Record<string, readonly string[]>> = {
   WebSearch: ["query"],
   Task: ["description"],
   Agent: ["description"],
+  [MAIL_TOOL]: ["summary", "message", "to"],
   TodoWrite: [],
 };
 
@@ -428,6 +440,8 @@ export interface Presented {
   readonly inLine: ReadonlySet<string>;
   readonly untaken: ReadonlySet<string>;
   readonly server: ReadonlyMap<string, ServerCall>;
+  readonly peers: ReadonlyMap<string, string>;
+  readonly held: ReadonlyMap<string, number>;
   readonly said: readonly [string | null, string | null];
   readonly open: boolean;
   readonly spent: number | null;
@@ -562,6 +576,8 @@ export function presentMore(
   const inLine = resume ? new Set(previous.inLine) : new Set<string>();
   const untaken = resume ? new Set(previous.untaken) : new Set<string>();
   const server = resume ? new Map(previous.server) : new Map<string, ServerCall>();
+  const peers = resume ? new Map(previous.peers) : new Map<string, string>();
+  const held = resume ? new Map(previous.held) : new Map<string, number>();
   let said: Presented["said"] = resume ? previous.said : [null, null];
   let open = resume ? previous.open : false;
   let spent = resume ? previous.spent : whole ? 0 : null;
@@ -738,6 +754,19 @@ export function presentMore(
     const index = toolUseId === undefined ? undefined : tools.get(toolUseId);
     const row = index === undefined ? undefined : rows[index];
     return row?.type === "tool" && row.summary !== "" ? row.summary : "";
+  };
+  const agentCalled = (to: string): string | null => {
+    if (tasks.has(to)) {
+      return agentLabel(to);
+    }
+    const named = rows.some(
+      (row) =>
+        row.type === "tool" &&
+        (row.name === "Agent" || row.name === "Task") &&
+        isObject(row.input) &&
+        row.input.name === to,
+    );
+    return named ? to : null;
   };
   const from = resume ? previous.count : 0;
   const update = (index: number, change: (row: Extract<Row, { type: "tool" }>) => Row): void => {
@@ -988,13 +1017,25 @@ export function presentMore(
         const informed = informedIn(json);
         if (informed !== null) {
           const { blocked, kept, text } = informed;
+          const news = blocked ? null : mailNewsIn(text);
           rows.push({
             type: "notice",
             key,
             seq: item.seq,
-            subtype: blocked ? "prompt_blocked" : "claude_says",
-            data: blocked ? { reason: text, kept } : { text },
+            subtype: blocked ? "prompt_blocked" : news === null ? "claude_says" : "mail_news",
+            data: blocked ? { reason: text, kept } : (news ?? { text }),
           });
+        }
+      } else if (subtype === "peer_message_hold") {
+        const message = heldMessageIn(json);
+        const index = message === null ? undefined : held.get(message.id);
+        const row = index === undefined ? undefined : rows[index];
+        if (index !== undefined && row?.type === "notice" && isObject(row.data)) {
+          rows[index] = { ...row, data: { ...row.data, state: message?.state } };
+        } else if (message !== null && message.state !== "released") {
+          const { id, ...data } = message;
+          held.set(id, rows.length);
+          rows.push({ type: "notice", key, seq: item.seq, subtype: "peer_held", data });
         }
       } else if (subtype === "model_refusal_fallback" && json.direction === "retry") {
         retract(json.retracted_message_uuids, at);
@@ -1076,6 +1117,7 @@ export function presentMore(
             input: block.input ?? null,
             result: null,
             steps: 0,
+            ...(name === MAIL_TOOL ? { mail: mailOf(block.input, peers, agentCalled) } : {}),
           });
         } else if (block.type === "server_tool_use" && typeof block.id === "string") {
           const name = typeof block.name === "string" ? block.name : "tool";
@@ -1099,6 +1141,15 @@ export function presentMore(
       continue;
     }
     if (item.kind === "user") {
+      const peer = peerMessageIn(json);
+      if (peer !== null) {
+        const { address, from: sender, text } = peer;
+        if (address !== null && sender !== null) {
+          peers.set(address, sender);
+        }
+        rows.push({ type: "peer", key, seq: item.seq, at: item.ts, from: sender, text });
+        continue;
+      }
       if (json.isReplay === true || isObject(json.local_command_run)) {
         continue;
       }
@@ -1117,15 +1168,19 @@ export function presentMore(
         if (block.type === "tool_result" && typeof block.tool_use_id === "string") {
           const index = tools.get(block.tool_use_id);
           if (index !== undefined) {
-            update(index, (row) => ({
-              ...row,
-              result: {
-                text: readableResult(row.name, stringOf(block.content)),
-                isError: block.is_error === true,
-                ...picturesOf(block.content),
-                ...(parts.length === 1 ? { detail: json.tool_use_result } : {}),
-              },
-            }));
+            update(index, (row) => {
+              const text = stringOf(block.content);
+              const mailed = row.mail === undefined ? null : sentIn(text);
+              return {
+                ...row,
+                result: {
+                  text: mailed?.said ?? readableResult(row.name, text),
+                  isError: block.is_error === true || mailed?.ok === false,
+                  ...picturesOf(block.content),
+                  ...(parts.length === 1 ? { detail: json.tool_use_result } : {}),
+                },
+              };
+            });
           }
         } else if (
           block.type === "text" &&
@@ -1229,6 +1284,8 @@ export function presentMore(
     inLine,
     untaken,
     server,
+    peers,
+    held,
     said,
     open,
     spent,
