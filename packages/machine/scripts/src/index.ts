@@ -1,6 +1,7 @@
 export * from "./entries";
 export * from "./files";
 export * from "./folders";
+export * from "./past";
 export * from "./quote";
 export * from "./read-file";
 export * from "./record";

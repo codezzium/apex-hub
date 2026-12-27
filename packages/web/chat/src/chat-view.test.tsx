@@ -2402,7 +2402,15 @@ describe("ChatView with live data", () => {
     expect(
       [...container.querySelectorAll(".slash .menu-title")].map((element) => element.textContent),
     ).toEqual(["Hub", "Claude"]);
-    expect(names()).toEqual(["/update-claude", "/clear", "/compact", "/context", "/usage", "/deploy"]);
+    expect(names()).toEqual([
+      "/update-claude",
+      "/clear",
+      "/resume",
+      "/compact",
+      "/context",
+      "/usage",
+      "/deploy",
+    ]);
     expect(container.querySelector(".slash-item .slash-desc")?.textContent).toBe(
       "Bu makinedeki Claude'u son sürüme güncelle",
     );
@@ -2448,6 +2456,11 @@ describe("ChatView with live data", () => {
       ["update-claude", ""],
       ["clear", "deneme 2"],
     ]);
+    await type("/resu");
+    expect(names()).toEqual(["/resume"]);
+    await type("/resume kargo ücreti");
+    key("Enter", { ctrlKey: true });
+    expect(ran.at(-1)).toEqual(["resume", "kargo ücreti"]);
     expect(sent).toEqual(["/deploy staging"]);
   });
 

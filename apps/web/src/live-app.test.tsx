@@ -641,6 +641,41 @@ describe("live app", () => {
     expect(composerOf(app).value).toBe("ikinci iş");
   });
 
+  test("/resume lists the past conversations of the folder and opens the picked one", async () => {
+    history.replaceState(null, "", "#/s/a");
+    const app = await start();
+    await app.receive({ t: "ev", topic: "sidebar", kind: "list", data: [summary("a", { title: "Sepet" })] });
+    await app.receive({ t: "ev", topic: "s:a", kind: "window", data: { items: [], olderSeq: null } });
+    await typeInto(app, "/resume kargo");
+    await pressSend(app);
+    expect(composerOf(app).value).toBe("");
+    expect(sends(app)).toEqual([]);
+    const talk = {
+      id: "0f0e0d0c-1111-4222-8333-444455556666",
+      title: "Kargo ücreti",
+      asked: "bitir",
+      folder: "/home/dev/shop",
+      startedIn: null,
+      bytes: 2048,
+      at: 1,
+      sessionId: null,
+    };
+    const other = { ...talk, id: "0f0e0d0c-1111-4222-8333-444455557777", title: "Başka iş" };
+    const asked = await app.reply("sessions.past", { conversations: [talk, other], older: 0, lost: 0 });
+    expect(asked.args).toEqual({ grantId: "g1", folder: "/home/dev/shop" });
+    const rows = () => [...document.body.querySelectorAll<HTMLElement>(".past-row")];
+    expect(rows().map((row) => row.querySelector(".past-name")?.textContent)).toEqual(["Kargo ücreti"]);
+    await app.click(rows()[0] ?? null);
+    const brought = await app.reply("sessions.bring", summary("b", { title: "Kargo ücreti" }));
+    expect(brought.args).toEqual({ grantId: "g1", folder: "/home/dev/shop", id: talk.id });
+    await app.receive({ t: "ev", topic: "s:b", kind: "window", data: { items: [], olderSeq: null } });
+    await app.receive({ t: "ev", topic: "s:b", kind: "state", data: state("b") });
+    await act(async () => Bun.sleep(30));
+    expect(location.hash).toBe("#/s/b");
+    expect(rows()).toEqual([]);
+    expect(app.container.querySelector(".topbar-title")?.textContent).toBe("Kargo ücreti");
+  });
+
   test("messages written outside are asked for in the session's menu, and the answer is told in words", async () => {
     history.replaceState(null, "", "#/s/a");
     const app = await start();

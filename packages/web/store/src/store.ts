@@ -26,6 +26,8 @@ import {
   OptionsResultSchema,
   type OutsideTaken,
   OutsideTakenSchema,
+  type PastConversations,
+  PastConversationsSchema,
   SEND_TEXT_LIMIT,
   SessionEventsSchema,
   type SessionItem,
@@ -193,6 +195,12 @@ export interface HubStore {
   takeBack(sessionId: string, messageId?: string): Promise<TakenBack>;
   sendNow(sessionId: string, messageId: string): Promise<void>;
   create(input: CreateSessionInput): Promise<SessionSummary>;
+  past(grantId: string, folder?: string): Promise<PastConversations>;
+  bring(input: {
+    readonly grantId: string;
+    readonly folder: string;
+    readonly id: string;
+  }): Promise<SessionSummary>;
   setOptions(sessionId: string, options: SessionOptions): Promise<OptionsResult["later"]>;
   setFileMode(sessionId: string, mode: FileMode | null): Promise<void>;
   fork(
@@ -1083,6 +1091,16 @@ export function createHubStore(options: StoreOptions): HubStore {
     },
     async create(input) {
       const session = SessionSummarySchema.parse(await mutate("sessions.create", input));
+      place(session);
+      return session;
+    },
+    async past(grantId, folder) {
+      return PastConversationsSchema.parse(
+        await read("sessions.past", { grantId, ...(folder === undefined ? {} : { folder }) }),
+      );
+    },
+    async bring(input) {
+      const session = SessionSummarySchema.parse(await mutate("sessions.bring", input));
       place(session);
       return session;
     },

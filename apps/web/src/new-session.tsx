@@ -25,6 +25,7 @@ import {
   EyeOff,
   Folder,
   FolderOpen,
+  History,
   House,
   LoaderCircle,
   RefreshCw,
@@ -43,6 +44,7 @@ import {
 } from "react";
 import { PlainTop } from "./first-steps";
 import { crumbsOf, filterFolders, isPathInput, joinPath, parentOf, recentFolders, shown } from "./folders";
+import type { PastPlace } from "./past-dialog";
 
 type Browse =
   | { readonly kind: "idle" }
@@ -57,6 +59,7 @@ export interface NewSessionProps {
   readonly onCreated: (sessionId: string) => void;
   readonly onCancel: () => void;
   readonly onMachines?: () => void;
+  readonly onPast?: (place: PastPlace) => void;
   readonly onToggleSidebar?: () => void;
   readonly accounts?: AccountList | null;
   readonly now?: number;
@@ -87,6 +90,7 @@ export function NewSession({
   onCreated,
   onCancel,
   onMachines,
+  onPast,
   onToggleSidebar,
   accounts = null,
   now = Date.now(),
@@ -463,6 +467,16 @@ export function NewSession({
                 {i18n.t(browsing ? "app.new.done" : "app.new.change")}
               </button>
             </div>
+            {onPast === undefined || grant === undefined ? null : (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm ns-past"
+                onClick={() => onPast({ grantId: grant.id, folder: resolved, machine: grant.machineName })}
+              >
+                <History className="icon-sm" />
+                {i18n.t("app.new.past")}
+              </button>
+            )}
           </div>
 
           {browsing ? (

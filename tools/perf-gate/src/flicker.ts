@@ -1311,6 +1311,42 @@ const outsideScenarios = (): readonly Scenario[] => [
     expect: `(document.querySelector('.toast-root')?.textContent ?? '').includes('yeni bir şey yok') && ${fits}`,
   },
 ];
+const PAST = "Ödeme sayfasındaki yavaşlık";
+const pastRows = (count: string): string => `document.querySelectorAll('.past-row').length ${count}`;
+const pastFits = `(() => { const box = document.querySelector('.past-box'); return box !== null && box.scrollWidth <= box.clientWidth && document.querySelector('.past').scrollHeight <= document.querySelector('.past').clientHeight; })()`;
+const closePast = `document.querySelector('.past .dialog-x')?.click()`;
+const forgetPast = `(async () => {
+    const list = await ${ask("sessions.list", "{ archived: false }")};
+    for (const { id, title } of list) {
+      if (title === ${JSON.stringify(PAST)}) await ${mutate("sessions.delete", "{ sessionId: id }")};
+    }
+  })()`;
+const pastScenarios = (): readonly Scenario[] => [
+  {
+    name: "past: /resume opens the list",
+    setup: [...askScene("say hello"), say("'/resume'")],
+    act: send,
+    settleMs: 1500,
+    expect: `${pastRows("> 20")} && ${pastFits} && ${fits}`,
+    after: [closePast],
+  },
+  {
+    name: "past: look in all folders",
+    setup: [...askScene("say hello"), say("'/resume'"), send, until(pastRows("> 20"), "the list")],
+    act: `document.querySelectorAll('.past .seg-opt')[1].click()`,
+    settleMs: 1500,
+    expect: `document.querySelectorAll('.past-where').length > 20 && ${pastFits} && ${fits}`,
+    after: [closePast],
+  },
+  {
+    name: "past: a long conversation comes in",
+    setup: [...askScene("say hello"), say("'/resume ödeme'"), send, until(pastRows("=== 1"), "the one")],
+    act: `document.querySelector('.past-row').click()`,
+    settleMs: 5000,
+    expect: `document.querySelector('.past') === null && document.querySelector('.topbar')?.textContent.includes(${JSON.stringify(PAST)}) === true && document.querySelector('.log').textContent.includes('280 ms') && ${fits}`,
+    after: [forgetPast],
+  },
+];
 const ideaShown = until(`document.querySelector('.idea-take, .idea-use') !== null`, "the suggestion");
 const ideaScenarios = (): readonly Scenario[] => [
   {
@@ -1623,7 +1659,7 @@ const sideScenarios = (phone: boolean): readonly Scenario[] => {
       name: "side bar: the menu of a folder",
       setup: list,
       act: folderMenu,
-      expect: `document.querySelectorAll('[role="menu"] [role^="menuitem"]').length === 4`,
+      expect: `document.querySelectorAll('[role="menu"] [role^="menuitem"]').length === 5`,
       after: [pressEscape],
     },
     {
@@ -1817,6 +1853,7 @@ const everyWidth = (phone: boolean): readonly Scenario[] =>
     changeScenarios,
     lineScenarios,
     ideaScenarios,
+    pastScenarios,
     panelScenarios,
     asideScenarios,
     phoneScenarios,

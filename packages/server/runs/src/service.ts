@@ -117,6 +117,14 @@ export interface EnsureOptions {
   readonly announced?: string;
 }
 
+export interface AdoptedRun {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly grantId: string;
+  readonly cwd: string;
+  readonly claudeSessionId: string;
+}
+
 export interface AcceptInput {
   readonly sessionId: string;
   readonly claudeSessionId: string;
@@ -170,6 +178,7 @@ export interface Runs {
   isLinked(sessionId: string): boolean;
   refresh(sessionId: string): void;
   claudeKnows(sessionId: string): boolean;
+  adopt(run: AdoptedRun): void;
   ensure(input: StartInput, options?: EnsureOptions): Promise<string>;
   accept(message: AcceptInput): Accepted;
   deliver(sessionId: string): void;
@@ -906,6 +915,9 @@ export function createRuns(deps: RunsDeps): Runs {
   const markSpoken = db.query<unknown, [string]>("UPDATE runs SET spoke = 1 WHERE id = ? AND spoke = 0");
   const unmarkSpoken = db.query<unknown, [string]>(
     "UPDATE runs SET spoke = 0 WHERE session_id = ? AND spoke = 1",
+  );
+  const insertAdopted = db.query<unknown, [string, string, string, string, string, number, number]>(
+    "INSERT INTO runs (id, session_id, grant_id, claude_session_id, cwd, state, reason, spoke, started_at, ended_at) VALUES (?, ?, ?, ?, ?, 'exited', 'brought', 1, ?, ?)",
   );
   const setOut = db.query<unknown, [number, string]>("UPDATE runs SET out_offset = ? WHERE id = ?");
   const setErr = db.query<unknown, [number, string]>("UPDATE runs SET err_offset = ? WHERE id = ?");
@@ -2604,6 +2616,9 @@ export function createRuns(deps: RunsDeps): Runs {
       return settledWithin(Promise.allSettled(jobs.map((job) => job.done)), waitMs);
     },
     claudeKnows,
+    adopt({ id, sessionId, grantId, claudeSessionId, cwd }) {
+      insertAdopted.run(id, sessionId, grantId, claudeSessionId, cwd, deps.now(), deps.now());
+    },
     ensure,
     accept(message) {
       let line: string;

@@ -79,6 +79,9 @@ const en: Words = {
   outside_busy: ["Claude is working in this session now.", "Try again when it is done."],
   record_unread: ["Claude's record on {machine} could not be read, so the hub cannot tell what is new."],
   record_gone: ["Claude has no record of this conversation on {machine}."],
+  record_empty: ["Nobody wrote anything in this conversation."],
+  record_taken: ["Another person has already brought this conversation into the hub."],
+  no_past_list: ["{machine} did not send the list of conversations.", "Try again."],
   rewind_busy: ["Claude is working now.", "Wait for the end of the turn, or interrupt it first."],
   rewind_off: [
     "This Claude started before the hub asked it to save files.",
@@ -936,6 +939,9 @@ const tr: Words = {
   outside_busy: ["Claude şu an bu oturumda çalışıyor.", "Bitince yeniden dene."],
   record_unread: ["{machine} makinesindeki Claude kaydı okunamadı; yeni bir şey var mı bilinmiyor."],
   record_gone: ["{machine} makinesinde bu konuşmanın Claude kaydı yok."],
+  record_empty: ["Bu konuşmada hiçbir şey yazılmamış."],
+  record_taken: ["Bu konuşmayı başka biri zaten hub'a almış."],
+  no_past_list: ["{machine} konuşmaların listesini göndermedi.", "Yeniden dene."],
   rewind_busy: ["Claude şu an çalışıyor.", "Turun bitmesini bekle ya da önce kes."],
   rewind_off: [
     "Bu Claude, hub dosyaları saklamasını istemeden önce başlamış.",

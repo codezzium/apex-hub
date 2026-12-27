@@ -26,6 +26,7 @@ import forksSql from "./migrations/0002-forks.sql" with { type: "text" };
 import pinnedSql from "./migrations/0003-pinned.sql" with { type: "text" };
 import inFolderSql from "./migrations/0004-pinned-in-folder.sql" with { type: "text" };
 import { createOutsideWatch } from "./outside";
+import { createPast } from "./past";
 import { createSessions, hostBlock, SESSIONS, type Session } from "./sessions";
 
 export * from "./sessions";
@@ -111,6 +112,12 @@ export const sessionsModule = defineServerModule({
         }
       }
     };
+    const past = createPast({
+      fleet,
+      sessions,
+      journal: ctx.services.use(JOURNAL),
+      now: () => ctx.clock.now(),
+    });
     const looking = new Set<string>();
     const lookAgain = (userId: string, grantId: string): void => {
       const grant = fleet.grant(grantId);
@@ -179,6 +186,22 @@ export const sessionsModule = defineServerModule({
       }),
       handler: ({ sessionId, ...from }, call) =>
         forks.next(call.principal.id, () => sessions.fork(call.principal.id, sessionId, from)),
+    });
+    ctx.ops.register("past", {
+      realm: "user",
+      input: z.strictObject({ grantId: Id, folder: Folder.optional() }),
+      handler: ({ grantId, folder }, { principal }) => past.list(principal.id, grantId, folder ?? null),
+    });
+    ctx.ops.register("bring", {
+      realm: "user",
+      mutation: true,
+      input: z.strictObject({
+        grantId: Id,
+        folder: Folder.refine((path) => path.startsWith("/"), "the folder must be absolute"),
+        id: z.string().regex(UUID),
+      }),
+      handler: ({ grantId, folder, id }, { principal }) =>
+        forks.next(principal.id, () => past.bring(principal.id, grantId, folder, id)),
     });
     ctx.ops.register("lookOutside", {
       realm: "user",

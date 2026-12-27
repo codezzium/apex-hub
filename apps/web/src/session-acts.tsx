@@ -3,6 +3,7 @@ import { ConfirmDialog, type I18n, problemLine, problemText, toast } from "@apex
 import { folderKey, type SidebarActions, type SidebarGroup } from "@apex-hub/web-sidebar";
 import type { HubStore } from "@apex-hub/web-store";
 import type { RefObject } from "react";
+import type { PastPlace } from "./past-dialog";
 
 const AT_WORK: ReadonlySet<string> = new Set([
   "busy",
@@ -24,12 +25,13 @@ export interface ActNeeds {
   readonly onRemoved: (ids: readonly string[]) => void;
   readonly inSpace: RefObject<(session: SessionSummary) => boolean>;
   readonly archiveShown: RefObject<boolean>;
+  readonly openPast: (place: PastPlace) => void;
 }
 
 const counted = (key: string, n: number): string => `${key}.${n === 1 ? "one" : "other"}`;
 
 export function sessionActs(needs: ActNeeds, ask: (question: SessionQuestion | null) => void) {
-  const { store, said, refused, onRemoved, inSpace, archiveShown } = needs;
+  const { store, said, refused, onRemoved, inSpace, archiveShown, openPast } = needs;
   const find = (id: string): SessionSummary | undefined => {
     const { sessions, archived } = store.getSnapshot();
     return sessions.get(id) ?? archived.get(id);
@@ -99,6 +101,11 @@ export function sessionActs(needs: ActNeeds, ask: (question: SessionQuestion | n
     copyLink: (id) =>
       copy(`${location.origin}${location.pathname}#/s/${id}`, said.current.t("app.copied.link")),
     copyPath: (path) => copy(path, said.current.t("app.copied.path")),
+    past: ({ grantId, cwd, machine }) => {
+      if (grantId !== null) {
+        openPast({ grantId, folder: cwd, machine });
+      }
+    },
     rename: (id, title) => {
       if (find(id)?.title !== title) {
         store.rename(id, title).catch(refused("rename"));

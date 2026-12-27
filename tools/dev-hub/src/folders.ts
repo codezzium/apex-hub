@@ -3,6 +3,7 @@ import { stubTransport } from "@apex-hub/machine-ssh/testing";
 import { FILE_EXIT, FileMachine } from "@apex-hub/server-attachments/testing";
 import { DiskOfFiles, readsFile } from "@apex-hub/server-files/testing";
 import { entriesAnswer, patchAnswer, reposAnswer, worktreeAnswer } from "./changes";
+import { isPastList, isWholeRecord, pastAnswer, streamWhole } from "./past";
 import { samplePicture } from "./samples";
 
 const TREE: Readonly<Record<string, readonly string[]>> = {
@@ -156,9 +157,11 @@ export function fakeMachine(
   const files = fakeFiles();
   return stubTransport({
     stream: async (command, handlers, options) =>
-      readsFile(command)
-        ? files.stream(command, handlers)
-        : disk.transport.stream(command, handlers, options),
+      command !== null && isWholeRecord(command)
+        ? streamWhole(argumentsOf(command)[0] ?? "", handlers)
+        : readsFile(command)
+          ? files.stream(command, handlers)
+          : disk.transport.stream(command, handlers, options),
     exec: async (command, options) => {
       await Bun.sleep(ANSWER_MS);
       if (disk.takes(command)) {
@@ -244,6 +247,9 @@ export function fakeMachine(
       }
       if (command.includes("/apex-repos")) {
         return answer(reposAnswer(argumentsOf(command)[0] ?? ""));
+      }
+      if (isPastList(command)) {
+        return answer(pastAnswer(argumentsOf(command)[0] ?? "", HOME));
       }
       if (command.includes("/apex-record")) {
         const [claudeId = ""] = argumentsOf(command);

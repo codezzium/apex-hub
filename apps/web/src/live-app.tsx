@@ -32,7 +32,6 @@ import {
 import {
   type I18n,
   isNarrow,
-  problemLine,
   problemText,
   reasonText,
   type TellFailure,
@@ -71,7 +70,7 @@ import { flushSync } from "react-dom";
 import type { AuthApi, Me } from "./auth-api";
 import { AwayLine, useAway } from "./away-line";
 import type { ClaudeAsks } from "./claude-asks";
-import { type CommandsSource, updateMessage } from "./commands";
+import type { CommandsSource } from "./commands";
 import { type Connection, isAway } from "./connection";
 import { saveFile } from "./downloads";
 import { FirstSteps, type StepAccount, type StepMachine, TeamStart } from "./first-steps";
@@ -88,6 +87,7 @@ import {
   useLate,
 } from "./late";
 import type { Appearance } from "./look";
+import type { PastPlace } from "./past-dialog";
 import { type LayoutPrefs, memoryPrefs } from "./prefs";
 import { tabTitle, useReading, useTabTitle } from "./reading";
 import { tellReturned } from "./returned";
@@ -744,6 +744,23 @@ export function LiveApp({
   const summaryGrant = summary?.grantId;
   const summaryCwd = summary?.cwd;
   const summaryMachine = summary?.machineName;
+  const [pastPlace, setPastPlace] = useState<PastPlace | null>(null);
+  const openPast = useCallback(
+    (place: PastPlace) => {
+      moves.current += 1;
+      withPage("later", () => setPastPlace(place));
+    },
+    [withPage],
+  );
+  const onPastOpen = useCallback(
+    (id: string) => {
+      void feedLoaded(store, id).then(() => {
+        setPastPlace(null);
+        go({ kind: "session", id });
+      });
+    },
+    [store, go],
+  );
   const summaryTitle = summary === undefined || summary.title === "" ? untitled : summary.title;
   const onHubCommand = useCallback(
     (name: HubSlashCommand, args: string) => {
@@ -756,21 +773,14 @@ export function LiveApp({
           .then((created) => go({ kind: "session", id: created.id }), refused("create"));
         return;
       }
-      if (commands === undefined) {
-        return;
+      const machine = summaryMachine ?? "";
+      if (name === "resume") {
+        openPast({ grantId: summaryGrant, folder: summaryCwd, machine, query: args });
+      } else if (commands !== undefined) {
+        withPage("later", () => LATER_PAGES.ready()?.updateClaude(said, commands, currentId, machine));
       }
-      const toastId = toast.loading(i18n.t("app.update.running", { machine: summaryMachine ?? "" }));
-      commands.updateClaude(currentId).then(
-        (result) => toast.update(toastId, updateMessage(i18n, result)),
-        (error: unknown) =>
-          toast.update(toastId, {
-            type: "error",
-            title: i18n.t("app.update.failed"),
-            description: problemLine(problemText(i18n, error)),
-          }),
-      );
     },
-    [currentId, summaryGrant, summaryCwd, summaryMachine, store, go, refused, commands, i18n],
+    [currentId, summaryGrant, summaryCwd, summaryMachine, store, go, refused, commands, openPast, withPage],
   );
   const giveBack = useCallback(
     (sessionId: string) =>
@@ -1024,18 +1034,20 @@ export function LiveApp({
   const act = useCallback(
     (run: (acts: ReturnType<typeof sessionActs>) => void) =>
       withPage("later", () => {
-        const needs = { store, said, refused, onRemoved, inSpace, archiveShown };
+        const needs = { store, said, refused, onRemoved, inSpace, archiveShown, openPast };
         const acts = LATER_PAGES.ready()?.sessionActs(needs, setQuestion);
         if (acts !== undefined) {
           run(acts);
         }
       }),
-    [withPage, store, refused, onRemoved],
+    [withPage, store, refused, onRemoved, openPast],
   );
   const later = laterPages.page;
   const acts = useMemo(
-    () => later?.sessionActs({ store, said, refused, onRemoved, inSpace, archiveShown }, setQuestion) ?? null,
-    [later, store, refused, onRemoved],
+    () =>
+      later?.sessionActs({ store, said, refused, onRemoved, inSpace, archiveShown, openPast }, setQuestion) ??
+      null,
+    [later, store, refused, onRemoved, openPast],
   );
   const onArchive = useCallback(
     (archived: boolean) => {
@@ -1456,6 +1468,7 @@ export function LiveApp({
           onToggleSidebar={toggleSidebar}
           accounts={hub.accounts}
           now={clock}
+          onPast={openPast}
           {...(spaces === undefined ? {} : { onMachines: openMachines })}
         />
       );
@@ -1736,6 +1749,16 @@ export function LiveApp({
           onClose={() => setTuning(false)}
         />
       ) : null}
+      {pastPlace === null || later === null ? null : (
+        <later.PastDialog
+          i18n={i18n}
+          port={store}
+          place={pastPlace}
+          now={clock}
+          onOpen={onPastOpen}
+          onClose={() => setPastPlace(null)}
+        />
+      )}
       {question === null || later === null || acts === null ? null : (
         <later.SessionAsk i18n={i18n} acts={acts} question={question} onClose={() => setQuestion(null)} />
       )}

@@ -26,7 +26,7 @@ import type { Place } from "./asks";
 const PAGE = 500;
 const PARSED_AT_ONCE = 200;
 const READ_WAIT_MS = 30_000;
-const LEFT_AFTER_MINUTES = 15;
+export const LEFT_AFTER_MINUTES = 15;
 const GLANCE_PAGES = 4;
 const GLANCE_REST_MS = 3000;
 const RESTING: ReadonlySet<string | null> = new Set([null, "ready", "stopped", "failed", "limited"]);
@@ -92,8 +92,11 @@ async function namesOf(
   return names;
 }
 
-const inputOf = ({ kind, subtype, visible, opId, ts, payload }: OutsideEvent): EventInput => ({
-  runId: null,
+export const inputOf = (
+  { kind, subtype, visible, opId, ts, payload }: OutsideEvent,
+  runId: string | null = null,
+): EventInput => ({
+  runId,
   stream: "hub",
   offFrom: null,
   offTo: null,
@@ -223,7 +226,7 @@ export function createOutsideWatch({
       opId: null,
       payload: JSON.stringify({ messages, from, to }),
     };
-    journal.append(id, [notice, ...events.map(inputOf)]);
+    journal.append(id, [notice, ...events.map((event) => inputOf(event))]);
     const state = projections.get(id);
     const head = journal.head(id);
     const latest = state === null || to >= state.lastActivityAt;
@@ -232,8 +235,8 @@ export function createOutsideWatch({
       contentSeq: head,
       readSeq: head,
       lastActivityAt: Math.max(state?.lastActivityAt ?? 0, to),
-      ...(latest && found.asked !== null ? { asked: found.asked } : {}),
-      ...(latest && found.said !== null ? { said: gistLine(found.said) } : {}),
+      ...(latest && found.asked !== null ? { asked: withoutTokens(found.asked) } : {}),
+      ...(latest && found.said !== null ? { said: gistLine(withoutTokens(found.said)) } : {}),
     });
     say(id, working ? { messages: 0, working } : null);
     return taken;

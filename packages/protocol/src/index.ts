@@ -10,6 +10,7 @@ export * from "./module";
 export * from "./names";
 export * from "./notices";
 export * from "./outside";
+export * from "./past";
 export * from "./principal";
 export * from "./reasons";
 export * from "./rewind";

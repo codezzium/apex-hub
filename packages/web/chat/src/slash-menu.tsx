@@ -8,12 +8,13 @@ export interface SlashCommandInfo {
   readonly aliases: readonly string[];
 }
 
-export const HUB_SLASH_COMMANDS = ["update-claude", "clear"] as const;
+export const HUB_SLASH_COMMANDS = ["update-claude", "clear", "resume"] as const;
 export type HubSlashCommand = (typeof HUB_SLASH_COMMANDS)[number];
 
 const HUB_COMMANDS: readonly (SlashCommandInfo & { readonly name: HubSlashCommand })[] = [
   { name: "update-claude", description: "", argumentHint: "", aliases: [] },
   { name: "clear", description: "", argumentHint: "[name]", aliases: ["reset", "new"] },
+  { name: "resume", description: "", argumentHint: "[search]", aliases: [] },
 ];
 
 export interface SlashCommandsPort {

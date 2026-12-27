@@ -24,6 +24,7 @@ import {
   troubledVault,
 } from "./failures";
 import { fakeDisk, fakeMachine, type ToldRecord } from "./folders";
+import { PAST_IDS } from "./past";
 import { samplePdf, samplePicture } from "./samples";
 
 export interface DevHubOptions {
@@ -118,6 +119,9 @@ export async function startDevHub(options: DevHubOptions): Promise<DevHub> {
   host.secrets = (path) => vault.tokenAt(path);
   host.refusalFor = refusalOf;
   host.now = () => Date.now();
+  for (const id of PAST_IDS) {
+    host.transcripts.set(id, [id]);
+  }
   hub.service(ACCOUNTS).setLoginTransport((grantId) => troubledSetupToken(troubles, grantId, devToken()));
   const disk = fakeDisk();
   const recordOf = (claudeId: string): ToldRecord => ({

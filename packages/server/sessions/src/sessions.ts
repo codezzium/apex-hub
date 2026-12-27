@@ -89,11 +89,26 @@ export interface HiddenPrompt {
   readonly fits: () => boolean;
 }
 
+export interface BringInput {
+  readonly grantId: string;
+  readonly cwd: string;
+  readonly claudeSessionId: string;
+  readonly title: string;
+  readonly from: number;
+  readonly to: number;
+  readonly asked: string;
+  readonly said: string;
+  readonly write: (sessionId: string, runId: string) => Promise<void>;
+}
+
 export interface Sessions {
   setAccountCheck(check: AccountCheck): void;
   setFileDesk(desk: FileDesk): void;
   create(userId: string, input: CreateInput): Session;
   fork(userId: string, sessionId: string, from: ForkInput): Promise<Forked>;
+  bring(userId: string, input: BringInput): Promise<Session>;
+  holderOf(claudeSessionId: string): { readonly id: string; readonly userId: string } | null;
+  grantFor(userId: string, grantId: string): Grant;
   placeOf(userId: string, sessionId: string): Place;
   get(userId: string, sessionId: string): Session;
   peek(sessionId: string): Session | null;
@@ -293,6 +308,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const copiesOf = db.query<{ id: string }, [string]>(
     "SELECT s.id FROM session_copies c JOIN sessions s ON s.id = c.session_id, json_each(c.sources) j WHERE json_extract(j.value, '$.session') = ?",
   );
+  const byRecord = db.query<{ id: string; userId: string }, [string]>(
+    "SELECT id, user_id AS userId FROM sessions WHERE claude_session_id = ?",
+  );
   const touch = db.query<unknown, [number, string]>("UPDATE sessions SET updated_at = ? WHERE id = ?");
   const renew = db.query<unknown, [string, string]>("UPDATE sessions SET claude_session_id = ? WHERE id = ?");
   const setTitle = db.query<unknown, [string, number, string]>(
@@ -355,6 +373,25 @@ export function createSessions(deps: SessionsDeps): Sessions {
     }
     const block = hostBlock(fleet, grant, deps.isAdmin(grant.userId));
     return block === "incus" || block === "strong";
+  };
+
+  const grantFor = (userId: string, grantId: string): Grant => {
+    const grant = fleet.grant(grantId);
+    if (grant === null || grant.userId !== userId || grant.removedAt !== null) {
+      throw refuse("access_gone");
+    }
+    requireOpen(grant);
+    return grant;
+  };
+
+  const chosenLast = (userId: string) => {
+    const { model, effort, ultracode, permissionMode } = choices.last(userId);
+    return {
+      model,
+      effort,
+      ultracode: ultracode ?? false,
+      permissionMode: PICKABLE_MODES.find((mode) => mode === permissionMode) ?? ("default" as const),
+    };
   };
 
   const sourcesOf = (copy: CopyRow | null): Sources =>
@@ -520,11 +557,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       fileDesk = desk;
     },
     create(userId, input) {
-      const grant = fleet.grant(input.grantId);
-      if (grant === null || grant.userId !== userId || grant.removedAt !== null) {
-        throw refuse("access_gone");
-      }
-      requireOpen(grant);
+      const grant = grantFor(userId, input.grantId);
       if (!input.cwd.startsWith("/") && input.cwd !== "~" && !input.cwd.startsWith("~/")) {
         throw refuse("folder_bad");
       }
@@ -537,15 +570,14 @@ export function createSessions(deps: SessionsDeps): Sessions {
       }
       const at = deps.now();
       const id = newId("s", at);
-      const last = choices.last(userId);
+      const last = chosenLast(userId);
       const model = input.model === undefined ? last.model : input.model;
       const effort = input.effort === undefined ? last.effort : input.effort;
-      const ultracode = input.ultracode ?? last.ultracode ?? false;
+      const ultracode = input.ultracode ?? last.ultracode;
       db.transaction(() => {
         insert.run(id, userId, grant.id, input.cwd, input.title ?? "", crypto.randomUUID(), at, at);
         projections.create(id, {
-          permissionMode:
-            input.permissionMode ?? PICKABLE_MODES.find((mode) => mode === last.permissionMode) ?? "default",
+          permissionMode: input.permissionMode ?? last.permissionMode,
           model,
           effort,
           appliedModel: null,
@@ -637,6 +669,45 @@ export function createSessions(deps: SessionsDeps): Sessions {
       deps.changed(id, userId, "created");
       return { session: view(own(userId, id)), text: joined(back) };
     },
+    async bring(userId, { grantId, cwd, claudeSessionId, title, from, to, asked, said, write }) {
+      const at = deps.now();
+      const id = newId("s", at);
+      const runId = newId("r", at);
+      beginCopy.run(id, "[]", "[]");
+      try {
+        await write(id, runId);
+        const head = journal.head(id);
+        const { ultracode, ...chosen } = chosenLast(userId);
+        db.transaction(() => {
+          grantFor(userId, grantId);
+          if (byRecord.get(claudeSessionId) !== null) {
+            throw refuse("record_taken");
+          }
+          insert.run(id, userId, grantId, cwd, title, claudeSessionId, from, to);
+          runs.adopt({ id: runId, sessionId: id, grantId, cwd, claudeSessionId });
+          dropCopy.run(id);
+          projections.create(id, chosen);
+          projections.patch(id, {
+            ultracode,
+            headSeq: head,
+            contentSeq: head,
+            readSeq: head,
+            lastActivityAt: to,
+            asked,
+            said,
+          });
+        })();
+      } catch (error) {
+        journal.deleteSession(id);
+        dropCopy.run(id);
+        throw error;
+      }
+      seed(id, runs.storedCatalog(id));
+      deps.changed(id, userId, "created");
+      return view(own(userId, id));
+    },
+    holderOf: (claudeSessionId) => byRecord.get(claudeSessionId),
+    grantFor,
     hasCopies: (sessionId) => copiesOf.get(sessionId) !== null,
     isShown: (sessionId, opId) => copiesOf.all(sessionId).some(({ id }) => journal.seqOf(id, opId) !== null),
     dropUnfinished() {
@@ -900,11 +971,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       await erase(sessionId, row.user_id);
     },
     async folders(userId, grantId, path) {
-      const grant = fleet.grant(grantId);
-      if (grant === null || grant.userId !== userId || grant.removedAt !== null) {
-        throw refuse("access_gone");
-      }
-      requireOpen(grant);
+      const grant = grantFor(userId, grantId);
       if (!isFolderRequest(path)) {
         throw refuse("folder_bad");
       }

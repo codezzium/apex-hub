@@ -103,6 +103,7 @@ function show(first: Partial<SidebarProps> = {}) {
             removeArchived: (group) => done.push(`deleteArchived:${group.cwd}`),
             copyLink: (id) => done.push(`link:${id}`),
             copyPath: (path) => done.push(`path:${path}`),
+            past: (group) => done.push(`past:${group.grantId}:${group.cwd}`),
           }}
           {...extra}
           view={view}
@@ -649,13 +650,15 @@ describe("the menus", () => {
     const [shop, build] = side.all(".sgroup-h");
     expect(side.menuOf(shop)).toEqual([
       "Yeni oturum",
+      "Eski konuşmalar",
       "Yolu kopyala",
       "Hepsini arşivle",
       "Arşivdekileri sil",
     ]);
-    act(() => menuItems()[2]?.click());
+    act(() => menuItems()[3]?.click());
     await settleKit();
     await side.pick(build, "Yeni oturum");
+    await side.pick(build, "Eski konuşmalar");
     await side.pick(build, "Yolu kopyala");
     await side.pick(shop, "Arşivdekileri sil");
     side.choose("dev-box");
@@ -663,6 +666,7 @@ describe("the menus", () => {
     expect(side.done).toEqual([
       "archive:a+b+c:true",
       "new:g-2:/srv/infra",
+      "past:g-2:/srv/infra",
       "path:/srv/infra",
       "deleteArchived:/home/dev/shop",
       "archive:a+b+c:true",

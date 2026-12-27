@@ -11,6 +11,7 @@ A fast, self-hosted web hub for running Claude Code sessions on your own Linux m
 - A chat screen built for speed: streaming replies, folded tool rows, permission requests that you allow once or together with the rule Claude offers to keep, Claude's questions and plans answered right in the chat, model, effort and permission mode, a `/` menu with Claude's own commands, the files of the project when you type `@`, Claude's guess for your next message (Tab takes it), how much of the account's limit is used, and what fills the context.
 - What Claude did, and the way back: every file that differs from the last commit with its lines, the output of a command while it runs in the background, taking back Claude's file changes since any message, and a new session that starts from any message.
 - Search (Ctrl+K) over everything you and Claude said in all your sessions; a hit opens the conversation right at that message.
+- Conversations you had with Claude Code before the hub: `/resume` in a session, or **Bring in a past conversation** on the New session page, lists those on the machine. The one you pick comes in with its messages and goes on where it stopped.
 - MCP servers: a sign when one did not connect or needs a sign-in, and a window to connect it again, sign in or switch it off.
 - [Files and images in the chat](#files-in-the-chat): pick, paste or drop them; Claude gets the file, not a wall of base64.
 - Claude accounts: add several, put them in order, and sessions move to the next account when one hits its usage limit.

@@ -49,7 +49,7 @@ function transcriptId({ kind, lane, payload }: EventRow): string | null {
 
 const REST_MOST_MS = 500;
 
-async function rested(journal: Journal, since: number): Promise<number> {
+export async function rested(journal: Journal, since: number): Promise<number> {
   await journal.pressure();
   await Bun.sleep(Math.min(REST_MOST_MS, performance.now() - since));
   return performance.now();
@@ -130,7 +130,7 @@ interface Sent extends Unread {
   readonly seq: number;
 }
 
-const hubLine = (subtype: string, visible: boolean, payload: object): EventInput => ({
+export const hubLine = (subtype: string, visible: boolean, payload: object): EventInput => ({
   runId: null,
   stream: "hub",
   offFrom: null,

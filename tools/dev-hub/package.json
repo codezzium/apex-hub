@@ -8,6 +8,7 @@
     ".": "./src/dev-hub.ts"
   },
   "dependencies": {
+    "@apex-hub/machine-scripts": "workspace:*",
     "@apex-hub/machine-ssh": "workspace:*",
     "@apex-hub/protocol": "workspace:*",
     "@apex-hub/server-accounts": "workspace:*",

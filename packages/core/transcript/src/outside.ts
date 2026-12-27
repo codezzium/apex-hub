@@ -48,6 +48,7 @@ const TEXT_CHARS = 200_000;
 const RESULT_CHARS = 64_000;
 const DETAIL_CHARS = 256_000;
 const PICTURE_CHARS = 2_000_000;
+const LEAN_CHARS = 32_000;
 const ID_CHARS = 200;
 const CUT = "\n…";
 const ENDS: ReadonlySet<unknown> = new Set(["end_turn", "stop_sequence", "max_tokens", "refusal"]);
@@ -222,6 +223,7 @@ function pictureOf(block: Json): Json[] {
   return source?.type === "base64" &&
     typeof source.media_type === "string" &&
     typeof source.data === "string" &&
+    source.data !== "" &&
     source.data.length <= PICTURE_CHARS
     ? [{ type: "image", source: { type: "base64", media_type: named(source.media_type), data: source.data } }]
     : [];
@@ -252,6 +254,35 @@ function answerBlocks(line: RecordLine): Json[] {
       },
     ];
   });
+}
+
+function leanJson(line: RecordLine, chars: number): Json {
+  const { json, type } = line;
+  const message = isObject(json.message) ? json.message : {};
+  if (type === "assistant") {
+    const { id, role, stop_reason } = message;
+    const { isApiErrorMessage } = json;
+    return { type, isApiErrorMessage, message: { id, role, stop_reason, content: spokenBlocks(line) } };
+  }
+  if (!isAnswer(line)) {
+    return json;
+  }
+  const { toolUseResult: detail } = json;
+  const fits = chars <= DETAIL_CHARS || JSON.stringify(detail ?? null).length <= DETAIL_CHARS;
+  return {
+    type,
+    message: { role: "user", content: answerBlocks(line) },
+    ...(fits && detail !== undefined ? { toolUseResult: detail } : {}),
+  };
+}
+
+export function leanLine(text: string): RecordLine | null {
+  const line = recordLine(text);
+  if (line === null || line.type === "other") {
+    return line;
+  }
+  const json = leanJson(line, text.length);
+  return { ...line, json: text.length <= LEAN_CHARS ? json : JSON.parse(JSON.stringify(json)) };
 }
 
 const goesOn = (line: RecordLine): boolean =>

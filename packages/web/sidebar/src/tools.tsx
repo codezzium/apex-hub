@@ -5,6 +5,7 @@ import {
   ArchiveRestore,
   Copy,
   FolderDown,
+  History,
   Link,
   Mail,
   MailOpen,
@@ -30,6 +31,7 @@ export interface SidebarActions {
   readonly removeArchived: (group: SidebarGroup) => void;
   readonly copyLink: (sessionId: string) => void;
   readonly copyPath: (path: string) => void;
+  readonly past: (group: SidebarGroup) => void;
 }
 
 function Choices<T extends string>({
@@ -236,6 +238,16 @@ function folderSections(
                 label: i18n.t("sidebar.folder.new"),
                 icon: <SquarePen className="icon-sm" />,
                 onSelect: () => onNewIn(group),
+              },
+            ]),
+        ...(group.grantId === null
+          ? []
+          : [
+              {
+                key: "past",
+                label: i18n.t("sidebar.folder.past"),
+                icon: <History className="icon-sm" />,
+                onSelect: () => actions.past(group),
               },
             ]),
         {

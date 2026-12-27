@@ -23,12 +23,13 @@ export const ClaudeCommandsSchema = z.object({
 });
 export type ClaudeCommands = z.infer<typeof ClaudeCommandsSchema>;
 
-export const HUB_COMMANDS = ["update-claude", "clear"] as const;
+export const HUB_COMMANDS = ["update-claude", "clear", "resume"] as const;
 export type HubCommand = (typeof HUB_COMMANDS)[number];
 
 export const HUB_COMMAND_ALIASES: Readonly<Record<HubCommand, readonly string[]>> = {
   "update-claude": [],
   clear: ["reset", "new"],
+  resume: [],
 };
 
 export const ClaudeUpdateResultSchema = z.object({
