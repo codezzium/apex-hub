@@ -1,14 +1,35 @@
 import { type ErrorCode, HubError, type Principal, refuse } from "@apex-hub/protocol";
 import { type Auth, COOKIE, originProblem, originRefusal, readCookie } from "@apex-hub/server-identity";
-import type { Logger, Registries, ServedFile } from "@apex-hub/server-kernel";
+import type { Logger, PartOf, Registries, ServedFile } from "@apex-hub/server-kernel";
 
 const MB = 1024 * 1024;
+const WHOLE_PART_BYTES = 8 * MB;
 const FILE_TYPE = "application/octet-stream";
 const SHOWN_IMAGES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const NAMED_TYPES: Readonly<Record<string, string>> = {
   "application/pdf": "application/pdf",
   "text/plain": "text/plain; charset=utf-8",
 };
+const MEDIA_TYPES: ReadonlySet<string> = new Set([
+  "image/avif",
+  "image/bmp",
+  "image/heic",
+  "image/x-icon",
+  "video/mp4",
+  "video/ogg",
+  "video/webm",
+  "video/x-matroska",
+  "video/x-msvideo",
+  "audio/aac",
+  "audio/aiff",
+  "audio/flac",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/ogg",
+  "audio/wav",
+  "audio/webm",
+  "audio/x-matroska",
+]);
 
 export class BodyTooLarge extends Error {
   constructor(readonly limit: number) {
@@ -56,7 +77,29 @@ export function readFromOwnPage(request: Request): boolean {
   if (site !== null) {
     return site === "same-origin" || site === "none";
   }
-  return request.headers.get("origin") !== null;
+  return request.headers.get("origin") !== null || cameFromOwnPage(request);
+}
+
+function cameFromOwnPage(request: Request): boolean {
+  const referer = request.headers.get("referer");
+  const page = referer === null ? null : URL.parse(referer);
+  return page !== null && page.host === (request.headers.get("host") ?? new URL(request.url).host);
+}
+
+export function partAsked(request: Request): PartOf | null {
+  const asked = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(request.headers.get("range")?.trim() ?? "");
+  const [, from = "", to = ""] = asked ?? [];
+  if (asked === null || `${from}${to}` === "" || request.headers.has("if-range")) {
+    return null;
+  }
+  if (from !== "" && to !== "" && Number(to) < Number(from)) {
+    return null;
+  }
+  return (size) => {
+    const start = from === "" ? Math.max(0, size - Number(to)) : Math.min(size, Number(from));
+    const end = from === "" || to === "" ? size : Math.min(size, Number(to) + 1);
+    return { start, end };
+  };
 }
 
 export function contentDisposition(name: string, inline: boolean): string {
@@ -69,7 +112,9 @@ export function contentDisposition(name: string, inline: boolean): string {
   return `${inline ? "inline" : "attachment"}; filename="${plain}"; filename*=UTF-8''${encoded}`;
 }
 
-export function fileResponse(request: Request, id: string, file: ServedFile): Response {
+const namesItsEnd = (request: Request): boolean => /\d\s*$/.test(request.headers.get("range") ?? "");
+
+export async function fileResponse(request: Request, id: string, file: ServedFile): Promise<Response> {
   const inline = SHOWN_IMAGES.has(file.mediaType);
   const etag = `"${id}"`;
   const kept: Record<string, string> =
@@ -77,10 +122,25 @@ export function fileResponse(request: Request, id: string, file: ServedFile): Re
   if (file.kept !== false && request.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers: kept });
   }
-  return new Response(file.open(), {
+  const { start, end } = file.part ?? { start: 0, end: file.size };
+  if (file.part !== undefined && start >= end) {
+    void file.open().cancel();
+    return new Response(null, {
+      status: 416,
+      headers: { "content-range": `bytes */${file.size}`, ...kept },
+    });
+  }
+  const named =
+    inline || MEDIA_TYPES.has(file.mediaType) ? file.mediaType : (NAMED_TYPES[file.mediaType] ?? FILE_TYPE);
+  const atOnce = file.part !== undefined && namesItsEnd(request) && end - start <= WHOLE_PART_BYTES;
+  return new Response(atOnce ? await new Response(file.open()).bytes() : file.open(), {
+    status: file.part === undefined ? 200 : 206,
     headers: {
-      "content-type": inline ? file.mediaType : (NAMED_TYPES[file.mediaType] ?? FILE_TYPE),
-      "content-length": String(file.size),
+      "content-type": named,
+      "content-length": String(end - start),
+      ...(file.part === undefined
+        ? {}
+        : { "accept-ranges": "bytes", "content-range": `bytes ${start}-${end - 1}/${file.size}` }),
       "content-disposition": contentDisposition(file.name, inline),
       "content-security-policy": "default-src 'none'; sandbox",
       "x-content-type-options": "nosniff",
@@ -168,10 +228,14 @@ export function createFileRoutes({ registries, auth, log, fail }: FileRoutesDeps
         return fail("not_found");
       }
       try {
-        const file = await route.serve(principal, id);
-        return file === null ? fail("not_found") : fileResponse(request, id, file);
+        const part = partAsked(request);
+        const file = await route.serve(principal, id, {
+          signal: request.signal,
+          ...(part === null ? {} : { part }),
+        });
+        return file === null ? fail("not_found") : await fileResponse(request, id, file);
       } catch (error) {
-        return failed(error, module);
+        return request.signal.aborted ? fail("internal") : failed(error, module);
       }
     },
   };

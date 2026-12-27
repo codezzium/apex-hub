@@ -1,7 +1,14 @@
-import { askForBytes, type FileHead, parseFileHead, readFileCommand } from "@apex-hub/machine-scripts";
+import {
+  askForBytes,
+  askToSkip,
+  type FileHead,
+  parseFileHead,
+  readFileCommand,
+} from "@apex-hub/machine-scripts";
 import type { ProcessExit, Transport } from "@apex-hub/machine-ssh";
 import { type HubError, refuse } from "@apex-hub/protocol";
 import { type MachineUser, machineRefusal } from "@apex-hub/server-fleet";
+import type { PartOf } from "@apex-hub/server-kernel";
 
 const BLOCK_BYTES = 1024 * 1024;
 const WINDOW_BYTES = 3 * BLOCK_BYTES;
@@ -19,6 +26,8 @@ export interface FilePlace {
 export interface FileReader {
   readonly path: string;
   readonly size: number;
+  readonly start: number;
+  readonly end: number;
   read(): Promise<Uint8Array | null>;
   close(): void;
 }
@@ -45,10 +54,14 @@ function refusalOf({ answer, path }: FileHead, { machine, user }: MachineUser): 
   }
 }
 
+export const beginning =
+  (most: number): PartOf =>
+  (size) => ({ start: 0, end: Math.min(size, most) });
+
 export async function openFile(
   transport: Transport,
   { cwd, path, who }: FilePlace,
-  most = Number.POSITIVE_INFINITY,
+  partOf: PartOf = beginning(Number.POSITIVE_INFINITY),
   { openMs = OPEN_MS, stallMs = STALL_MS }: ReaderWaits = {},
 ): Promise<FileReader> {
   const parts: Uint8Array[] = [];
@@ -161,10 +174,17 @@ export async function openFile(
     throw error;
   }
 
-  const whole = Math.min(found.size, most);
+  const { start, end } = partOf(found.size);
+  const whole = end - start;
   let given = 0;
+  let ahead = start;
   const ask = async (): Promise<void> => {
     try {
+      if (ahead > 0 && whole > 0) {
+        const past = ahead;
+        ahead = 0;
+        await process.write(askToSkip(past));
+      }
       while (asked < whole && asked - given < WINDOW_BYTES) {
         const count = Math.min(BLOCK_BYTES, whole - asked);
         asked += count;
@@ -184,6 +204,8 @@ export async function openFile(
   return {
     path: found.path,
     size: found.size,
+    start,
+    end,
     close,
     async read() {
       while (given < whole) {

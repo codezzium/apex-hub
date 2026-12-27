@@ -7,13 +7,12 @@ interface Shown {
   readonly src: string;
 }
 
-export function PictureView({
-  i18n,
-  box,
-}: {
+export interface PictureViewProps {
   readonly i18n: I18n;
   readonly box: RefObject<HTMLElement | null>;
-}) {
+}
+
+export function PictureView({ i18n, box }: PictureViewProps) {
   const [shown, setShown] = useState<Shown | null>(null);
   useEffect(() => {
     const element = box.current;
@@ -38,7 +37,7 @@ export function PictureView({
   return (
     <Dialog
       title={shown.name}
-      closeLabel={i18n.t("chat.picture.close")}
+      closeLabel={i18n.t("chat.fileView.close")}
       onClose={() => setShown(null)}
       className="picture-view"
     >

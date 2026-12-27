@@ -154,6 +154,68 @@ describe("the file viewer", () => {
     expect(cut?.querySelector(".fv-folder")?.textContent).toBe("/");
   });
 
+  test("a film and a sound play in place, and take the focus so that the space bar works", async () => {
+    for (const kind of ["video", "audio"] as const) {
+      open({ "/a.x": viewOf("/a.x", { kind, size: 10 }) }, at("/a.x"));
+      await settleKit();
+      const player = dialog()?.querySelector<HTMLMediaElement>(".fv-player");
+      expect(player?.tagName).toBe(kind.toUpperCase());
+      expect(player?.getAttribute("src")).toBe(`/api/file/files/${ID}`);
+      expect([player?.controls, player?.getAttribute("aria-label")]).toEqual([true, "a.x"]);
+      expect(document.activeElement === player).toBe(true);
+      act(() => root?.unmount());
+      expect(player?.hasAttribute("src")).toBe(false);
+    }
+  });
+
+  test("what the browser cannot play says so, and a film that stopped goes on from its place", async () => {
+    const film = viewOf("/a.mp4", { kind: "video", size: 10 });
+    const files = { "/a.mp4": film };
+    const { looked } = open(files, at("/a.mp4"));
+    await settleKit();
+    const player = () => dialog()?.querySelector<HTMLMediaElement>(".fv-player");
+    const fail = (readyState: number, currentTime: number): Promise<void> => {
+      const element = player();
+      Object.defineProperty(element, "readyState", { value: readyState, configurable: true });
+      Object.defineProperty(element, "currentTime", { value: currentTime, configurable: true });
+      return settleKit(() => element?.dispatchEvent(new Event("error")));
+    };
+    await fail(2, 41);
+    expect(dialog()?.querySelector(".fv-none")?.textContent).toBe("Dosyanın devamı gelmedi.Tekrar dene");
+    expect(document.activeElement === dialog()?.querySelector(".fv-body")).toBe(true);
+    files["/a.mp4"] = { ...film, id: ID.replace("1", "2") };
+    await settleKit(() => dialog()?.querySelector<HTMLElement>(".fv-none button")?.click());
+    expect(looked).toEqual(["/a.mp4", "/a.mp4"]);
+    const next = player();
+    const places: number[] = [];
+    Object.defineProperty(next, "currentTime", { set: (at: number) => places.push(at), configurable: true });
+    await settleKit(() => next?.dispatchEvent(new Event("loadedmetadata")));
+    expect(places).toEqual([41]);
+    act(() => root?.unmount());
+    open({ "/a.avi": viewOf("/a.avi", { kind: "video", size: 10 }) }, at("/a.avi"));
+    await settleKit();
+    await fail(0, 0);
+    expect(dialog()?.querySelector(".fv-none")?.textContent).toContain("Tarayıcın bu dosyayı gösteremedi.");
+    expect(dialog()?.querySelector(".fv-none button")).toBeNull();
+  });
+
+  test("a drawing is shown as a picture that runs nothing, and as its source on request", async () => {
+    const text = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert("ş")</script></svg>';
+    open({ "/a.svg": viewOf("/a.svg", { text }) }, at("/a.svg"));
+    await settleKit();
+    const picture = dialog()?.querySelector("img");
+    expect(picture?.getAttribute("src")).toBe(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`);
+    expect(dialog()?.querySelector(".fv-body script, .fv-body svg")).toBeNull();
+    const ways = [...(dialog()?.querySelectorAll<HTMLElement>(".seg-opt") ?? [])];
+    expect(ways.map(({ textContent }) => textContent)).toEqual(["Resim", "Kaynak"]);
+    await settleKit(() => ways[1]?.click());
+    expect(dialog()?.querySelector(".fv-lines code")?.textContent).toBe(`${text}\n`);
+    act(() => root?.unmount());
+    open({ "/a.svg": viewOf("/a.svg", { text, cut: true }) }, at("/a.svg"));
+    await settleKit();
+    expect([dialog()?.querySelector("img"), dialog()?.querySelector(".seg-opt")]).toEqual([null, null]);
+  });
+
   test("a link inside a document leads to its neighbour, and a refusal is told in words", async () => {
     const path = "/srv/shop/docs/plan.md";
     const next = "/srv/shop/docs/../src/total.ts";

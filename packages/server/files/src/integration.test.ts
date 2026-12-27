@@ -3,7 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import { hopKey, MachineConnection, type PinnedKey } from "@apex-hub/machine-ssh";
 import { HubError } from "@apex-hub/protocol";
-import { openFile } from "./reader";
+import type { PartOf } from "@apex-hub/server-kernel";
+import { beginning, openFile } from "./reader";
 
 interface TestEnv {
   readonly configPath: string;
@@ -23,8 +24,8 @@ describe.skipIf(env === null)("files read over a real sshd", () => {
   let connection: MachineConnection;
 
   const sh = async (script: string): Promise<string> => (await connection.exec(script)).stdout.trim();
-  const open = (path: string, most?: number, cwd = base) =>
-    openFile(connection, { cwd, path, who: WHO }, most);
+  const open = (path: string, part?: PartOf, cwd = base) =>
+    openFile(connection, { cwd, path, who: WHO }, part);
   const problemOf = (path: string): Promise<string | undefined> =>
     open(path).then(
       () => "accepted",
@@ -60,12 +61,21 @@ describe.skipIf(env === null)("files read over a real sshd", () => {
         hash.update(part);
       }
       expect(hash.digest("hex")).toBe(wanted);
-      const some = await open("büyük dosya.bin", 1000);
+      const some = await open("büyük dosya.bin", beginning(1000));
       let size = 0;
       for (let part = await some.read(); part !== null; part = await some.read()) {
         size += part.byteLength;
       }
       expect(size).toBe(1000);
+      const from = 33_333_333;
+      const [tail = ""] = (await sh(`tail -c +${from + 1} '${base}/büyük dosya.bin' | sha256sum`)).split(" ");
+      const later = await open("büyük dosya.bin", (whole) => ({ start: from, end: whole }));
+      expect([later.start, later.end]).toEqual([from, file.size]);
+      const rest = createHash("sha256");
+      for (let part = await later.read(); part !== null; part = await later.read()) {
+        rest.update(part);
+      }
+      expect(rest.digest("hex")).toBe(tail);
     },
     LONG,
   );
@@ -81,7 +91,7 @@ describe.skipIf(env === null)("files read over a real sshd", () => {
       expect(await problemOf("a")).toBe("file_is_folder");
       expect(await problemOf("boru")).toBe("file_not_plain");
       expect(await problemOf("kapalı.txt")).toBe("file_denied");
-      const home = await open("~/.ssh/authorized_keys", 0, "/");
+      const home = await open("~/.ssh/authorized_keys", beginning(0), "/");
       expect(home.path.endsWith("/.ssh/authorized_keys")).toBe(true);
       home.close();
     },

@@ -14,21 +14,37 @@ import {
 } from "@apex-hub/web-kit";
 import { Copy, Download, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { copyPath, fileName, useFileClicks } from "./file-links";
+import { useFileClicks } from "./file-links";
+import { copyPath, fileName } from "./file-menu";
+import { TroubleNote } from "./file-trouble";
 import { fileSize } from "./files";
 import { Markdown } from "./markdown";
+import { MediaView } from "./media-view";
+import { type LoadPdf, PdfView } from "./pdf-view";
 
 export interface MachineFilePort {
-  look(path: string): Promise<MachineFileView>;
+  look(path: string, beside?: string): Promise<MachineFileView>;
   download(path: string): Promise<void>;
 }
 
 const MARKDOWN = /\.(?:md|mdx|markdown)$/i;
+const DRAWING = /\.svg$/i;
+
+interface Wanted extends FileRef {
+  readonly from?: number;
+}
 
 interface Opened {
   readonly view: MachineFileView;
   readonly line: number | null;
+  readonly from: number;
 }
+
+const isDrawing = ({ name, kind, cut }: MachineFileView): boolean =>
+  kind === "text" && !cut && DRAWING.test(name);
+
+const hasTwoWays = (view: MachineFileView): boolean =>
+  view.kind === "text" && (MARKDOWN.test(view.name) || isDrawing(view));
 
 type Way = "read" | "source";
 
@@ -80,18 +96,32 @@ function Lines({ text, line }: { readonly text: string; readonly line: number | 
   );
 }
 
+function Picture({ i18n, name, src }: { readonly i18n: I18n; readonly name: string; readonly src: string }) {
+  const [broken, setBroken] = useState(false);
+  return broken ? (
+    <TroubleNote i18n={i18n} trouble="unplayable" />
+  ) : (
+    <img src={src} alt={name} onError={() => setBroken(true)} />
+  );
+}
+
 function Content({
   i18n,
-  opened: { view, line },
+  opened: { view, line, from },
   way,
   onFile,
+  onAgain,
 }: {
   readonly i18n: I18n;
   readonly opened: Opened;
   readonly way: Way;
   readonly onFile: (file: FileRef) => void;
+  readonly onAgain: (at: number) => void;
 }) {
   const box = useRef<HTMLElement>(null);
+  const { kind, name } = view;
+  const src = machineFilePath(view.id);
+  const drawing = way === "read" && isDrawing(view);
   const follow = useCallback(
     (file: FileRef, element: HTMLElement): void => {
       const near = element.tagName === "A" && !/^[~/]/.test(file.path);
@@ -100,7 +130,10 @@ function Content({
     [onFile, view.path],
   );
   useFileClicks(box, follow);
-  useEffect(() => box.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const player = box.current?.querySelector<HTMLElement>("[data-first-focus]");
+    (player ?? box.current)?.focus({ preventScroll: true });
+  }, []);
   useLayoutEffect(() => {
     if (way === "read" && box.current !== null) {
       box.current.scrollTop = 0;
@@ -110,15 +143,23 @@ function Content({
     <section
       className="fv-body"
       ref={box}
-      aria-label={view.name}
-      data-kind={view.kind}
-      data-first-focus
+      aria-label={name}
+      data-kind={drawing ? "image" : kind}
+      {...(kind === "video" || kind === "audio" ? {} : { "data-first-focus": true })}
       tabIndex={-1}
     >
-      {view.kind === "image" ? (
-        <img src={machineFilePath(view.id)} alt={view.name} />
-      ) : view.kind !== "text" ? (
-        <p className="fv-none">{i18n.t(`chat.fileView.${view.kind}`)}</p>
+      {kind === "image" ? (
+        <Picture i18n={i18n} name={name} src={src} />
+      ) : kind === "video" || kind === "audio" ? (
+        <MediaView i18n={i18n} media={{ kind, name, src }} from={from} onAgain={onAgain} />
+      ) : kind === "binary" || kind === "empty" ? (
+        <p className="fv-none">{i18n.t(`chat.fileView.${kind}`)}</p>
+      ) : drawing ? (
+        <Picture
+          i18n={i18n}
+          name={name}
+          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(view.text)}`}
+        />
       ) : way === "read" ? (
         <Markdown text={view.text} document />
       ) : (
@@ -133,13 +174,15 @@ export function FileView({
   port,
   file,
   onClose,
+  loadPdf,
 }: {
   readonly i18n: I18n;
   readonly port: MachineFilePort;
   readonly file: FileRef;
   readonly onClose: () => void;
+  readonly loadPdf?: LoadPdf;
 }) {
-  const [wanted, setWanted] = useState(file);
+  const [wanted, setWanted] = useState<Wanted>(file);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(true);
@@ -152,12 +195,12 @@ export function FileView({
         setOpened(next);
         setProblem(why);
         setBusy(false);
-        setWay(next !== null && next.line === null && MARKDOWN.test(next.view.name) ? "read" : "source");
+        setWay(next !== null && next.line === null && hasTwoWays(next.view) ? "read" : "source");
       }
     };
     setBusy(true);
-    port.look(wanted.path).then(
-      (view) => done({ view, line: wanted.line }, null),
+    port.look(wanted.path, wanted.beside).then(
+      (view) => done({ view, line: wanted.line, from: wanted.from ?? 0 }, null),
       (error: unknown) => done(null, problemText(i18n, error)),
     );
     return () => {
@@ -169,6 +212,11 @@ export function FileView({
     return null;
   }
   const view = opened?.view ?? null;
+  const again = (from: number): void => {
+    if (view !== null) {
+      setWanted({ path: view.path, line: null, from });
+    }
+  };
   const download = (path: string): void => {
     setFetching(true);
     void port.download(path).finally(() => setFetching(false));
@@ -186,7 +234,7 @@ export function FileView({
             <span className="fv-folder">{folderOf(view.path)}</span>
             <span className="fv-weight">{fileSize(i18n, view.size)}</span>
           </p>
-          {view.kind === "text" && MARKDOWN.test(view.name) ? (
+          {hasTwoWays(view) ? (
             <RadioGroup
               className="seg"
               aria-label={i18n.t("chat.fileView.shown")}
@@ -195,7 +243,7 @@ export function FileView({
             >
               {(["read", "source"] as const).map((value) => (
                 <Radio key={value} value={value} look="plain" className="seg-opt">
-                  {i18n.t(`chat.fileView.${value}`)}
+                  {i18n.t(`chat.fileView.${value === "read" && isDrawing(view) ? "drawing" : value}`)}
                 </Radio>
               ))}
             </RadioGroup>
@@ -229,7 +277,25 @@ export function FileView({
         </p>
       ) : opened === null ? null : (
         <>
-          <Content key={opened.view.id} i18n={i18n} opened={opened} way={way} onFile={setWanted} />
+          {opened.view.kind === "pdf" ? (
+            <PdfView
+              key={opened.view.id}
+              i18n={i18n}
+              name={opened.view.name}
+              src={machineFilePath(opened.view.id)}
+              onAgain={() => again(0)}
+              {...(loadPdf === undefined ? {} : { load: loadPdf })}
+            />
+          ) : (
+            <Content
+              key={opened.view.id}
+              i18n={i18n}
+              opened={opened}
+              way={way}
+              onFile={setWanted}
+              onAgain={again}
+            />
+          )}
           {opened.view.cut ? (
             <p className="fv-cut">{i18n.t("chat.fileView.cut", { size: fileSize(i18n, LOOK_BYTES) })}</p>
           ) : null}

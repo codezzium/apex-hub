@@ -2,9 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { FileRef } from "@apex-hub/core-transcript";
 import { createI18n, LOCALES } from "@apex-hub/web-kit";
 import { settleKit } from "@apex-hub/web-kit/testing";
-import { act, useRef } from "react";
+import { act, useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { FileMenu } from "./file-links";
+import { FileClicks } from "./file-links";
+import { FileMenu } from "./file-menu";
 import { LinkedText } from "./linked-text";
 import { Markdown, renderDocument, renderMarkdown } from "./markdown";
 import { CHAT_STRINGS } from "./strings";
@@ -49,6 +50,12 @@ describe("Claude's text", () => {
     expect(html).toContain("<code>git add a.py</code>");
     expect(html).toContain("<code>total.ts</code>");
     expect(html).not.toContain("href=");
+  });
+
+  test("films and sounds are files too", () => {
+    const names = ["a.mp4", "a.m4v", "a.avi", "a.webm", "a.mp3", "a.aac", "a.opus", "a.m4b", "a.ogv"];
+    const html = renderMarkdown(names.map((name) => `\`${name}\``).join(" "));
+    expect(refs(html).map(([path]) => path)).toEqual(names);
   });
 
   test("a path cannot break out of its mark", () => {
@@ -112,18 +119,26 @@ test("an endless address does not hold the page up", () => {
 const done: string[] = [];
 const say =
   (what: string) =>
-  ({ path, line }: FileRef): void => {
-    done.push(`${what} ${path} ${line}`);
+  ({ path, line, beside }: FileRef): void => {
+    done.push(`${what} ${path} ${line}${beside === undefined ? "" : ` or ${beside}`}`);
   };
 const actions = { view: say("view"), download: say("download") };
 
-function Page() {
+function Page({
+  text = "Hazır: `/srv/shop/plan.md:3`, `ls`",
+  late,
+}: {
+  readonly text?: string;
+  readonly late?: Promise<void>;
+}) {
   const box = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(late === undefined);
+  useEffect(() => void late?.then(() => setReady(true)), [late]);
   return (
     <>
-      <FileMenu i18n={i18n} box={box} actions={actions} />
+      <FileClicks i18n={i18n} box={box} actions={actions} menu={ready ? FileMenu : undefined} />
       <div ref={box}>
-        <Markdown text={"Hazır: `/srv/shop/plan.md:3`, `ls`"} />
+        <Markdown text={text} />
         <details>
           <summary>
             Write <code data-path="/srv/shop/new.md">new.md</code>
@@ -170,6 +185,39 @@ describe("the menu of a file", () => {
     expect(done).toEqual(["view /srv/shop/plan.md 3", "download /srv/shop/plan.md 3"]);
     expect(copied).toEqual(["/srv/shop/plan.md"]);
     expect(items()).toEqual([]);
+  });
+
+  test("a press before the menu has loaded is not lost", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    act(() => root?.render(<Page late={promise} />));
+    await settleKit(() => host.querySelector<HTMLElement>("code[data-path]")?.click());
+    expect(items()).toHaveLength(0);
+    await settleKit(() => resolve());
+    expect(items()).toHaveLength(3);
+  });
+
+  test("a bare name also knows the folder of the file that was named with it", async () => {
+    done.length = 0;
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const text = "`d.mp4` `/srv/out/a.mp4` `b.mp4` `src/c.ts` `~/film/e.mov` `f.mov:3`";
+    act(() => root?.render(<Page text={text} />));
+    for (const mark of host.querySelectorAll<HTMLElement>(".typeset [data-path]")) {
+      await settleKit(() => mark.click());
+      await pick("Görüntüle");
+    }
+    expect(done).toEqual([
+      "view d.mp4 null or /srv/out/d.mp4",
+      "view /srv/out/a.mp4 null",
+      "view b.mp4 null or /srv/out/b.mp4",
+      "view src/c.ts null",
+      "view ~/film/e.mov null",
+      "view f.mov 3 or ~/film/f.mov",
+    ]);
   });
 
   test("opens from the keyboard, not from other code, and does not unfold the row it stands on", async () => {

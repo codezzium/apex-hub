@@ -65,7 +65,12 @@ export class DiskOfFiles {
         if (!open || data === undefined) {
           throw new SshError("closed", "the remote process is gone");
         }
-        const count = Number(typeof text === "string" ? text : new TextDecoder().decode(text));
+        const asked = typeof text === "string" ? text : new TextDecoder().decode(text);
+        const count = Number(asked);
+        if (asked.startsWith("+")) {
+          at += count;
+          return;
+        }
         const part = data.subarray(at, Math.min(at + count, this.cutAt));
         at += part.byteLength;
         this.sent += part.byteLength;

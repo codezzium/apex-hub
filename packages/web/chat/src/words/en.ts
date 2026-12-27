@@ -346,7 +346,6 @@ export const CHAT_EN = {
   "chat.file.blocked": "The browser did not let the hub copy it.",
   "chat.file.byHand": "Select the path in the text and copy it yourself.",
   "chat.picture.open": "Look at {name}",
-  "chat.picture.close": "Close",
   "chat.use.percent": "{percent}%",
   "chat.limits.title": "Usage limits",
   "chat.pin": "Go to your message: {text}",

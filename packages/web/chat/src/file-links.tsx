@@ -1,7 +1,6 @@
 import type { FileRef } from "@apex-hub/core-transcript";
-import { type I18n, MenuAt, toast, toastProblem } from "@apex-hub/web-kit";
-import { Copy, Download, Eye } from "lucide-react";
-import { type RefObject, useEffect, useState } from "react";
+import { type I18n, toast, toastProblem } from "@apex-hub/web-kit";
+import { type ComponentType, type RefObject, useEffect, useState } from "react";
 import { copyText } from "./markdown";
 
 export interface FileActions {
@@ -9,7 +8,13 @@ export interface FileActions {
   download(file: FileRef): void;
 }
 
-export const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+export interface FileMenuProps {
+  readonly i18n: I18n;
+  readonly actions: FileActions;
+  readonly file: FileRef;
+  readonly at: DOMRect;
+  readonly onClose: () => void;
+}
 
 export async function copyWords(i18n: I18n, text: string, tell = false): Promise<boolean> {
   const done = await copyText(text);
@@ -24,15 +29,21 @@ export async function copyWords(i18n: I18n, text: string, tell = false): Promise
   return done;
 }
 
-export async function copyPath(i18n: I18n, path: string): Promise<void> {
-  if (await copyWords(i18n, path)) {
-    toast.success(i18n.t("chat.file.copied"));
-  }
+function besideOf(element: HTMLElement, name: string): string | undefined {
+  const marks = [...(element.closest(".typeset")?.querySelectorAll<HTMLElement>("[data-path]") ?? [])];
+  const whole = ({ dataset }: HTMLElement): boolean => /^~?\//.test(dataset.path ?? "");
+  const near = (marks.slice(0, marks.indexOf(element)).findLast(whole) ?? marks.find(whole))?.dataset.path;
+  return near && near.slice(0, near.lastIndexOf("/") + 1) + name;
 }
 
 function refOf(element: HTMLElement): FileRef | null {
   const { path, line } = element.dataset;
-  return path === undefined ? null : { path, line: line === undefined ? null : Number(line) };
+  if (path === undefined) {
+    return null;
+  }
+  const ref = { path, line: line === undefined ? null : Number(line) };
+  const beside = path.includes("/") ? undefined : besideOf(element, path);
+  return beside === undefined ? ref : { ...ref, beside };
 }
 
 const marking = (element: Element): boolean => {
@@ -83,14 +94,13 @@ interface Chosen {
   readonly count: number;
 }
 
-export function FileMenu({
-  i18n,
+export function FileClicks({
   box,
-  actions,
-}: {
-  readonly i18n: I18n;
+  menu: Menu,
+  ...rest
+}: Pick<FileMenuProps, "i18n" | "actions"> & {
   readonly box: RefObject<HTMLElement | null>;
-  readonly actions: FileActions;
+  readonly menu: ComponentType<FileMenuProps> | undefined;
 }) {
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [choose] = useState(
@@ -103,41 +113,17 @@ export function FileMenu({
         })),
   );
   useFileClicks(box, choose);
-  if (chosen === null) {
+  if (chosen === null || Menu === undefined) {
     return null;
   }
   const { file, at, count } = chosen;
   return (
-    <MenuAt
+    <Menu
+      {...rest}
       key={count}
-      anchor={at}
+      file={file}
+      at={at}
       onClose={() => setChosen((last) => (last?.count === count ? null : last))}
-      sections={[
-        {
-          key: "file",
-          title: fileName(file.path),
-          items: [
-            {
-              key: "view",
-              label: i18n.t("chat.file.view"),
-              icon: <Eye className="icon-sm" />,
-              onSelect: () => actions.view(file),
-            },
-            {
-              key: "download",
-              label: i18n.t("chat.file.download"),
-              icon: <Download className="icon-sm" />,
-              onSelect: () => actions.download(file),
-            },
-            {
-              key: "copy",
-              label: i18n.t("chat.file.copy"),
-              icon: <Copy className="icon-sm" />,
-              onSelect: () => void copyPath(i18n, file.path),
-            },
-          ],
-        },
-      ]}
     />
   );
 }

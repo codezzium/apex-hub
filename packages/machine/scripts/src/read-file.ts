@@ -41,8 +41,13 @@ size=$(stat -L -c %s "$f" 2>/dev/null) || size=$(wc -c <"$f") || leave denied
 exec 3<"$f"
 say ok "$size" "$f"
 while read -r n; do
-  case $n in '' | *[!0-9]*) exit 64 ;; esac
-  dd bs="$n" count=1 <&3 2>/dev/null || exit 0
+  past=\${n#+}
+  case $past in '' | *[!0-9]*) exit 64 ;; esac
+  if [ "$past" = "$n" ]; then
+    dd bs="$n" count=1 <&3 2>/dev/null || exit 0
+  else
+    dd bs=1 skip="$past" count=0 <&3 2>/dev/null || exit 0
+  fi
 done
 exit 0
 `;
@@ -63,12 +68,16 @@ export function readFileCommand(cwd: string, path: string): string {
   return remoteCommand(READ_FILE_SCRIPT, [cwd, path]);
 }
 
-export function askForBytes(count: number): string {
+function counted(count: number): number {
   if (!Number.isSafeInteger(count) || count < 1) {
     throw new ScriptError(`invalid number of bytes ${count}`);
   }
-  return `${count}\n`;
+  return count;
 }
+
+export const askForBytes = (count: number): string => `${counted(count)}\n`;
+
+export const askToSkip = (count: number): string => `+${counted(count)}\n`;
 
 const MARK = Buffer.from(`\0${HEAD}\0`);
 const FIELDS = 3;

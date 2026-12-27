@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { SshError } from "@apex-hub/machine-ssh";
 import { stubTransport } from "@apex-hub/machine-ssh/testing";
 import { HubError } from "@apex-hub/protocol";
-import { type FileReader, openFile } from "./reader";
+import type { PartOf } from "@apex-hub/server-kernel";
+import { beginning, type FileReader, openFile } from "./reader";
 import { DiskOfFiles, shellTransport } from "./testing";
 
 const MB = 1024 * 1024;
@@ -38,16 +39,26 @@ describe.skipIf(Bun.which("sh") === null)("a file read through a real shell", ()
   });
   afterAll(() => rmSync(home, { recursive: true, force: true }));
 
-  test("comes unchanged, whole or only its beginning", async () => {
-    const open = (path: string, most?: number) =>
-      openFile(shellTransport(home.replaceAll("\\", "/")), { cwd: "~/shop", path, who: WHO }, most);
+  test("comes unchanged, whole, only its beginning or any part of it", async () => {
+    const open = (path: string, part?: PartOf) =>
+      openFile(shellTransport(home.replaceAll("\\", "/")), { cwd: "~/shop", path, who: WHO }, part);
     const whole = await open("büyük dosya.bin");
     expect(whole.size).toBe(data.length);
     expect(whole.path.endsWith("/shop/büyük dosya.bin")).toBe(true);
     expect((await all(whole)).equals(data)).toBe(true);
-    const some = await open("büyük dosya.bin", 700_000);
+    const some = await open("büyük dosya.bin", beginning(700_000));
     expect(some.size).toBe(data.length);
     expect((await all(some)).equals(data.subarray(0, 700_000))).toBe(true);
+    for (const [start, end] of [
+      [1, 2],
+      [700_001, 5 * MB],
+      [data.length - 1, data.length],
+      [data.length, data.length],
+    ] as const) {
+      const part = await open("büyük dosya.bin", () => ({ start, end }));
+      expect([part.size, part.start, part.end]).toEqual([data.length, start, end]);
+      expect((await all(part)).equals(data.subarray(start, end))).toBe(true);
+    }
     expect(await all(await open("empty"))).toHaveLength(0);
     expect(await problemOf(open("nope.md"))).toBe("file_not_there");
   });
@@ -147,7 +158,9 @@ describe("a file read from a machine", () => {
     disk.cutAt = MB + 5;
     expect(await problemOf(openFile(disk.transport, place).then(all))).toBe("machine_lost");
     disk.silent = true;
-    expect(await problemOf(openFile(disk.transport, place, 10, { openMs: 40 }))).toBe("file_no_answer");
+    expect(await problemOf(openFile(disk.transport, place, beginning(10), { openMs: 40 }))).toBe(
+      "file_no_answer",
+    );
     expect(disk.running).toBe(0);
     const away = stubTransport({
       connect: async () => {

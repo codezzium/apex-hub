@@ -6,6 +6,7 @@
   },
   "include": [
     "types/css.d.ts",
+    "types/url.d.ts",
     "packages/protocol/src",
     "packages/core/*/src",
     "packages/web/*/src",

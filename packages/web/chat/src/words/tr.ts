@@ -343,7 +343,6 @@ export const CHAT_TR = {
   "chat.file.blocked": "Tarayıcı hub'ın kopyalamasına izin vermedi.",
   "chat.file.byHand": "Yolu metinden seçip kendin kopyala.",
   "chat.picture.open": "{name} resmine bak",
-  "chat.picture.close": "Kapat",
   "chat.use.percent": "%{percent}",
   "chat.limits.title": "Kullanım limitleri",
   "chat.pin": "Mesajına git: {text}",

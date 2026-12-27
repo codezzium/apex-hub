@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { askForBytes, parseFileHead, READ_FILE_SCRIPT, readFileCommand } from "./read-file";
+import { askForBytes, askToSkip, parseFileHead, READ_FILE_SCRIPT, readFileCommand } from "./read-file";
 
 const shell = Bun.which("sh");
 const BYTES = Buffer.from(Array.from({ length: 3000 }, (_, at) => at % 256));
@@ -35,10 +35,10 @@ describe.skipIf(shell === null)("one file of a machine", () => {
 
   afterAll(() => rmSync(home, { recursive: true, force: true }));
 
-  const read = (path: string, asks: readonly number[] = [100_000], cwd = "~/shop") => {
+  const read = (path: string, asks: readonly (number | string)[] = [100_000], cwd = "~/shop") => {
     const result = Bun.spawnSync([shell ?? "sh", "-c", READ_FILE_SCRIPT, "apex", cwd, path], {
       env: { ...process.env, HOME: shellPath(home) },
-      stdin: Buffer.from(asks.map(askForBytes).join("")),
+      stdin: Buffer.from(asks.map((ask) => (typeof ask === "string" ? ask : askForBytes(ask))).join("")),
     });
     const parsed = parseFileHead(result.stdout);
     return { ...parsed?.head, data: Buffer.from(parsed?.rest ?? []) };
@@ -63,6 +63,16 @@ describe.skipIf(shell === null)("one file of a machine", () => {
       path: `${shop}/empty.txt`,
       data: Buffer.alloc(0),
     });
+  });
+
+  test("it can be read from its middle, and what is no number ends the reading", () => {
+    expect(read("blob.bin", [askToSkip(2001), 500, 1000]).data).toEqual(BYTES.subarray(2001));
+    expect(read("blob.bin", [10, askToSkip(90), 10]).data).toEqual(
+      Buffer.concat([BYTES.subarray(0, 10), BYTES.subarray(100, 110)]),
+    );
+    for (const wrong of ["+\n", "++5\n", "+5x\n", "-5\n", "x\n"]) {
+      expect(read("blob.bin", [wrong, 10]).data).toHaveLength(0);
+    }
   });
 
   test("a name may be absolute, below home, below the folder of the session, or hold spaces and dashes", () => {
@@ -111,4 +121,5 @@ test("the command takes the folder and the name as arguments only", () => {
   expect(() => readFileCommand("shop", "a.md")).toThrow();
   expect(() => askForBytes(0)).toThrow();
   expect(() => askForBytes(1.5)).toThrow();
+  expect(() => askToSkip(0)).toThrow();
 });

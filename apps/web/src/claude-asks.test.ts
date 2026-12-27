@@ -67,4 +67,24 @@ describe("what the page asks about a running Claude", () => {
     expect(asked).toHaveLength(5);
     expect(asked.every(([, options]) => options?.opId === "op" && options.resend !== true)).toBe(true);
   });
+
+  test("a bare name goes with the place beside the file that was named with it", async () => {
+    const asked: unknown[] = [];
+    const asks = claudeAsks(
+      {
+        request: async (op, args) => {
+          asked.push([op, args]);
+          return { ...FILE, kind: "empty", text: "", cut: false };
+        },
+      },
+      () => "op",
+    );
+    await asks.look("s", "b.mp4", "/out/b.mp4");
+    await asks.offer("s", "b.mp4", "/out/b.mp4");
+    const args = { sessionId: "s", path: "b.mp4", beside: "/out/b.mp4" };
+    expect(asked).toEqual([
+      ["files.look", args],
+      ["files.offer", args],
+    ]);
+  });
 });

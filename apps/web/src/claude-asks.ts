@@ -18,16 +18,16 @@ export interface ClaudeAsks extends MentionPort, TaskOutputPort {
   mcp(sessionId: string): McpPort;
   rewind(sessionId: string, messageId: string): RewindPort;
   worktree(sessionId: string): WorktreePort;
-  look(sessionId: string, path: string): Promise<MachineFileView>;
-  offer(sessionId: string, path: string): Promise<MachineFile>;
+  look(sessionId: string, path: string, beside?: string): Promise<MachineFileView>;
+  offer(sessionId: string, path: string, beside?: string): Promise<MachineFile>;
   preview(op: string, args: object, change?: boolean): Promise<unknown>;
 }
 
 export function claudeAsks(sync: Pick<SyncClient, "request">, newId: () => string): ClaudeAsks {
   const ask = (op: string, args: object): Promise<unknown> =>
     sync.request(`sessions.${op}`, args, { resend: true });
-  const file = (op: string, sessionId: string, path: string): Promise<unknown> =>
-    sync.request(`files.${op}`, { sessionId, path }, { resend: true });
+  const file = (op: string, sessionId: string, path: string, beside?: string): Promise<unknown> =>
+    sync.request(`files.${op}`, { sessionId, path, beside }, { resend: true });
   const act = (op: string, args: object): Promise<unknown> =>
     sync.request(`sessions.${op}`, args, { opId: newId() });
   return {
@@ -55,7 +55,9 @@ export function claudeAsks(sync: Pick<SyncClient, "request">, newId: () => strin
     }),
     preview: (op, args, change) =>
       sync.request(`previews.${op}`, args, change === true ? { opId: newId() } : { resend: true }),
-    look: async (sessionId, path) => MachineFileViewSchema.parse(await file("look", sessionId, path)),
-    offer: async (sessionId, path) => MachineFileSchema.parse(await file("offer", sessionId, path)),
+    look: async (sessionId, path, beside) =>
+      MachineFileViewSchema.parse(await file("look", sessionId, path, beside)),
+    offer: async (sessionId, path, beside) =>
+      MachineFileSchema.parse(await file("offer", sessionId, path, beside)),
   };
 }

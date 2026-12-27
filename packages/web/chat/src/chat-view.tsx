@@ -87,7 +87,7 @@ import {
 import { flushSync } from "react-dom";
 import type { ContextPanelProps } from "./context-panel";
 import { type DraftPort, memoryDrafts, restoreDraft, sameDraft } from "./drafts";
-import { type FileActions, FileMenu } from "./file-links";
+import { type FileActions, FileClicks, type FileMenuProps } from "./file-links";
 import { FileTray } from "./file-tray";
 import {
   countIn,
@@ -125,7 +125,7 @@ import {
   modelName,
   nextMode,
 } from "./options";
-import { PictureView } from "./picture-view";
+import type { PictureViewProps } from "./picture-view";
 import { PinnedPrompt } from "./pinned-prompt";
 import { type Recalled, recall } from "./recall";
 import { type RowWindow, rowWindow, sameWindow } from "./row-window";
@@ -307,7 +307,9 @@ export interface ChatViewProps {
   readonly mentions?: MentionPort;
   readonly outputs?: TaskOutputPort;
   readonly outputView?: ComponentType<TaskOutputProps>;
+  readonly pictureView?: ComponentType<PictureViewProps>;
   readonly fileActions?: FileActions;
+  readonly fileMenu?: ComponentType<FileMenuProps>;
   readonly onServers?: () => void;
   readonly onChanges?: () => void;
   readonly changesOpen?: boolean;
@@ -2706,9 +2708,9 @@ export function ChatView(props: ChatViewProps) {
           {...(props.onSettings === undefined ? {} : { onSettings: props.onSettings })}
         />
         {props.fileActions === undefined ? null : (
-          <FileMenu i18n={i18n} box={log} actions={props.fileActions} />
+          <FileClicks i18n={i18n} box={log} actions={props.fileActions} menu={props.fileMenu} />
         )}
-        <PictureView i18n={i18n} box={frame} />
+        {props.pictureView === undefined ? null : <props.pictureView i18n={i18n} box={frame} />}
         <PinnedPrompt i18n={i18n} log={log} list={list} rows={rows} onGo={onGoTo} />
         {inPast || !loaded || working ? null : props.outside}
         <div className="log" ref={log} aria-busy={!loaded || undefined}>

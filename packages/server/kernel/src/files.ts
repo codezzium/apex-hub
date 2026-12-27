@@ -6,10 +6,23 @@ export interface FileUpload {
   readonly body: AsyncIterable<Uint8Array>;
 }
 
+export interface ByteSpan {
+  readonly start: number;
+  readonly end: number;
+}
+
+export type PartOf = (size: number) => ByteSpan;
+
+export interface FileAsk {
+  readonly part?: PartOf;
+  readonly signal?: AbortSignal;
+}
+
 export interface ServedFile {
   readonly name: string;
   readonly mediaType: string;
   readonly size: number;
+  readonly part?: ByteSpan;
   readonly kept?: boolean;
   open(): ReadableStream<Uint8Array>;
 }
@@ -20,7 +33,7 @@ export interface FileRoute {
     readonly maxBytes: number;
     receive(upload: FileUpload): Promise<unknown>;
   };
-  serve(principal: Principal, id: string): Promise<ServedFile | null>;
+  serve(principal: Principal, id: string, ask: FileAsk): Promise<ServedFile | null>;
 }
 
 export interface FileRegistry {

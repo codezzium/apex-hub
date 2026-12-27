@@ -863,14 +863,14 @@ export function LiveApp({
     }
   }, [worktree, currentId, openPanel]);
   const download = useCallback(
-    async (sessionId: string, path: string): Promise<void> => {
+    async (sessionId: string, path: string, beside?: string): Promise<void> => {
       const name = path.slice(path.lastIndexOf("/") + 1);
       if (asks === undefined) {
         return;
       }
       try {
         saveFile(
-          await withSign(asks.offer(sessionId, path), () => {
+          await withSign(asks.offer(sessionId, path, beside), () => {
             const sign = toast.loading(said.current.t("app.download.running", { name }));
             return () => toast.dismiss(sign);
           }),
@@ -892,11 +892,11 @@ export function LiveApp({
                 kind: "file",
                 file,
                 port: {
-                  look: (path) => asks.look(currentId, path),
+                  look: (path, beside) => asks.look(currentId, path, beside),
                   download: (path) => download(currentId, path),
                 },
               }),
-            download: ({ path }) => void download(currentId, path),
+            download: ({ path, beside }) => void download(currentId, path, beside),
           },
     [asks, currentId, download, openPanel],
   );
@@ -1575,7 +1575,12 @@ export function LiveApp({
         ideas={settings.ideas === "on"}
         {...(chatPanels.page === null
           ? {}
-          : { contextPanel: chatPanels.page.ContextPanel, outputView: chatPanels.page.TaskOutputView })}
+          : {
+              contextPanel: chatPanels.page.ContextPanel,
+              outputView: chatPanels.page.TaskOutputView,
+              fileMenu: chatPanels.page.FileMenu,
+              pictureView: chatPanels.page.PictureView,
+            })}
         accountsLoaded={hub.accounts !== null}
         onSettings={openSettings}
         onFix={onFix}

@@ -6,15 +6,18 @@ import { z } from "zod";
 import { createFiles } from "./files";
 
 export * from "./files";
+export * from "./media";
 export * from "./reader";
 
+const Path = z
+  .string()
+  .min(1)
+  .max(MACHINE_PATH_CHARS)
+  .refine((path) => !/\p{Cc}/u.test(path), "a path holds no control characters");
 const Input = z.strictObject({
   sessionId: z.string().min(1).max(64),
-  path: z
-    .string()
-    .min(1)
-    .max(MACHINE_PATH_CHARS)
-    .refine((path) => !/\p{Cc}/u.test(path), "a path holds no control characters"),
+  path: Path,
+  beside: Path.optional(),
 });
 
 export const filesModule = defineServerModule({
@@ -34,14 +37,16 @@ export const filesModule = defineServerModule({
     ctx.ops.register("look", {
       realm: "user",
       input: Input,
-      handler: ({ sessionId, path }, { principal }) => files.look(principal.id, sessionId, path),
+      handler: ({ sessionId, path, beside }, { principal }) =>
+        files.look(principal.id, sessionId, path, beside),
     });
     ctx.ops.register("offer", {
       realm: "user",
       input: Input,
-      handler: ({ sessionId, path }, { principal }) => files.offer(principal.id, sessionId, path),
+      handler: ({ sessionId, path, beside }, { principal }) =>
+        files.offer(principal.id, sessionId, path, beside),
     });
-    ctx.files.register({ realm: "user", serve: (principal, id) => files.serve(principal.id, id) });
+    ctx.files.register({ realm: "user", serve: (principal, id, ask) => files.serve(principal.id, id, ask) });
     ctx.lifecycle.onStop(() => files.stop());
   },
 });

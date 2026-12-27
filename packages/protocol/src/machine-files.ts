@@ -3,7 +3,7 @@ import { z } from "zod";
 export const LOOK_BYTES = 512 * 1024;
 export const MACHINE_PATH_CHARS = 1024;
 
-export const MACHINE_FILE_KINDS = ["text", "image", "binary", "empty"] as const;
+export const MACHINE_FILE_KINDS = ["text", "image", "video", "audio", "pdf", "binary", "empty"] as const;
 export type MachineFileKind = (typeof MACHINE_FILE_KINDS)[number];
 
 export const MachineFileSchema = z.object({

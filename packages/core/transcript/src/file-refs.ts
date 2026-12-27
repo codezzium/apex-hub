@@ -1,6 +1,7 @@
 export interface FileRef {
   readonly path: string;
   readonly line: number | null;
+  readonly beside?: string;
 }
 
 const LONGEST = 1024;
@@ -22,6 +23,7 @@ const EXTENSIONS = words(
     "png jpg jpeg gif webp svg ico pdf zip gz tgz tar dump bak patch diff " +
     "xlsx xlsm xls docx doc pptx ppt odt ods odp rtf epub ndjson parquet sqlite sqlite3 " +
     "avif bmp tif tiff heic mp3 mp4 m4a wav ogg webm mov mkv flac ttf otf woff woff2 " +
+    "m4v ogv avi 3gp aac opus oga m4b mka weba aif aiff " +
     "7z rar bz2 xz zst whl jar apk aab exe msi dmg iso deb rpm pem crt eml ics vcf bin dat img psd",
 );
 const DOTFILES = words(
