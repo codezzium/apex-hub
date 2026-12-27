@@ -1338,6 +1338,14 @@ export function LiveApp({
   const SettingsDialog = laterPages.page?.SettingsDialog;
   const AccountsPage = accountsPage.page?.AccountsPage;
   const AddAccountDialog = accountsPage.page?.AddAccountDialog;
+  const PreviewLinks = chatPanels.page?.PreviewLinks;
+  const links = useMemo(
+    () =>
+      PreviewLinks === undefined || asks === undefined || currentId === null ? null : (
+        <PreviewLinks key={currentId} i18n={i18n} sessionId={currentId} ask={asks.preview} />
+      ),
+    [PreviewLinks, asks, currentId, i18n],
+  );
   const late = ({ failed, retry }: Late<unknown>): ReactNode => (
     <LatePlace i18n={i18n} failed={failed} onRetry={retry} onToggleSidebar={toggleSidebar} />
   );
@@ -1541,6 +1549,7 @@ export function LiveApp({
             />
           )
         }
+        links={links}
         onFork={onFork}
         onSendNow={onSendNow}
         {...(asks === undefined ? {} : { mentions: asks, outputs: asks, onServers, onRewind })}

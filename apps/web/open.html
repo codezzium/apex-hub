@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>apex-hub</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        display: grid;
+        min-height: 100dvh;
+        margin: 0;
+        padding: 1.5rem;
+        box-sizing: border-box;
+        place-content: center;
+        background: Canvas;
+        color: CanvasText;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 28rem;
+      }
+      h1 {
+        margin: 0 0 0.5rem;
+        font-size: 1.25rem;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+      }
+      p {
+        margin: 0;
+        opacity: 0.75;
+      }
+      :is(button, a) {
+        display: inline-block;
+        margin-top: 1.25rem;
+        padding: 0.5rem 1rem;
+        border: 1px solid currentColor;
+        border-radius: 0.6rem;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-decoration: none;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="open" aria-live="polite"></main>
+    <script type="module" src="/src/open.ts"></script>
+  </body>
+</html>

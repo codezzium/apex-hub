@@ -9,6 +9,7 @@ export interface MenuItem {
   readonly icon?: ReactNode;
   readonly checked?: boolean;
   readonly danger?: boolean;
+  readonly hint?: string;
   readonly disabled?: boolean;
   readonly onSelect: () => void;
 }
@@ -45,6 +46,7 @@ function Entry({ item }: { readonly item: MenuItem }) {
       >
         {mark}
         {item.label}
+        {item.hint === undefined ? null : <kbd className="menu-hint">{item.hint}</kbd>}
       </BaseMenu.Item>
     );
   }

@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { presentItems } from "@apex-hub/core-transcript";
 import type { SessionItem } from "@apex-hub/protocol";
-import type { SocketData } from "@apex-hub/server-realtime";
 import { SESSIONS } from "@apex-hub/server-sessions";
 import { createHubStore, type Feed, type HubStore, thinkingOf } from "@apex-hub/web-store";
 import { browserSocket, createSyncClient, type SocketPort, type SyncClient } from "@apex-hub/web-sync";
-import type { Hub } from "./compose";
+import type { Hub, HubSocketData } from "./compose";
 import { boot, cleanup, people, until, uuid, type WindowItem, window, world } from "./test-support";
 
 const servers: { stop(close?: boolean): Promise<void> }[] = [];
@@ -22,7 +21,7 @@ afterEach(async () => {
 });
 
 function serve(hub: Hub): number {
-  const server = Bun.serve<SocketData>({
+  const server = Bun.serve<HubSocketData>({
     hostname: "127.0.0.1",
     port: 0,
     fetch: (request, bunServer) =>

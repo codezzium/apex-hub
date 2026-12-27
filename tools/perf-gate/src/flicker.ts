@@ -943,6 +943,67 @@ const asideScenarios = (phone: boolean): readonly Scenario[] =>
           after: [closeAside],
         },
       ];
+const webLink = `[...document.querySelectorAll('.log .ev-text .typeset a')].at(-1)`;
+const webScene = [
+  ...askScene("say Try http://localhost:8090/en/games/crates/ now"),
+  until(`${webLink} !== undefined`, "the link"),
+  `${webLink}.click()`,
+  until(`document.querySelector('[role="menu"]') !== null`, "the menu"),
+];
+const shareScene = [
+  ...webScene,
+  menuEntry("Paylaş"),
+  until(`document.querySelector('.share') !== null`, "the dialog"),
+];
+const leaveShare = `document.querySelector('.dialog-x')?.click()`;
+const closeShare = `(async () => {
+  document.querySelector('.live-place button')?.click();
+  await new Promise((done) => setTimeout(done, 400));
+  document.querySelector('.live-links li button')?.click();
+})()`;
+const shareSite = [
+  `document.querySelectorAll('.share-scope b')[2].click()`,
+  `[...document.querySelectorAll('.share-foot button')].at(-1).click()`,
+];
+const counted = `document.querySelector('.live-place button') !== null`;
+const webScenarios = (): readonly Scenario[] => [
+  {
+    name: "web: press a link",
+    setup: askScene("say Try http://localhost:8090/en/games/crates/ now"),
+    act: `${webLink}.click()`,
+    expect: `document.querySelectorAll('[role="menuitem"]').length === 3`,
+    after: [pressEscape],
+  },
+  {
+    name: "web: share a link",
+    setup: webScene,
+    act: menuEntry("Paylaş"),
+    expect: `document.querySelector('.share-more a') !== null && ${fits}`,
+    after: [leaveShare],
+  },
+  {
+    name: "web: share by a pattern",
+    setup: shareScene,
+    act: `document.querySelectorAll('.share-scope b')[1].click()`,
+    expect: `document.querySelector('.share-word[data-tone="ok"]') !== null && ${fits}`,
+    after: [leaveShare],
+  },
+  {
+    name: "web: share the site",
+    setup: [...shareScene, shareSite[0] ?? ""],
+    act: shareSite[1] ?? "",
+    expect: `${counted} && document.querySelector('.share') === null && ${fits}`,
+    after: [closeShare],
+  },
+  {
+    name: "web: reload with a public link",
+    setup: [...shareScene, ...shareSite, until(counted, "the count")],
+    reload: "session",
+    expect: `${counted} && ${fits}`,
+    after: [closeShare],
+  },
+];
+
 const panelScenarios = (phone: boolean): readonly Scenario[] => [
   {
     name: "claude: the files for an @",
@@ -1856,6 +1917,7 @@ const everyWidth = (phone: boolean): readonly Scenario[] =>
     pastScenarios,
     panelScenarios,
     asideScenarios,
+    webScenarios,
     phoneScenarios,
     sideScenarios,
     accountScenarios,

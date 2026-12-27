@@ -106,6 +106,12 @@ export function createModuleContext<S>(input: ContextInput<S>): ModuleContext<S>
     },
     launch: {
       hook: (local, fn) => registries.launch.hook(id, name(local), fn),
+      plan: (context) => {
+        if (!core) {
+          throw new Error(`module "${id}" may not plan a launch`);
+        }
+        return registries.launch.plan(context);
+      },
     },
     importers: {
       target: (local, def) => registries.importers.target(id, name(local), def),

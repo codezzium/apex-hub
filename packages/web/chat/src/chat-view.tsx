@@ -290,6 +290,7 @@ export interface ChatViewProps {
   readonly onUnread?: () => void;
   readonly onOutside?: () => void;
   readonly outside?: ReactNode;
+  readonly links?: ReactNode;
   readonly onFork?: (from?: ForkFrom) => void | Promise<void>;
   readonly onRewind?: (messageId: string, text: string) => void;
   readonly onFollow?: (atBottom: boolean) => void;
@@ -388,6 +389,7 @@ const TopBar = memo(function TopBar({
   onServers,
   onChanges,
   changesOpen,
+  links,
   onDelete,
   onSettings,
 }: Pick<
@@ -405,6 +407,7 @@ const TopBar = memo(function TopBar({
   | "onServers"
   | "onChanges"
   | "changesOpen"
+  | "links"
   | "onDelete"
   | "onSettings"
 >) {
@@ -582,6 +585,7 @@ const TopBar = memo(function TopBar({
           </span>
         </p>
       </div>
+      {links}
       <div className="topbar-actions">
         {narrow || onSettings === undefined ? null : (
           <Tip label={i18n.t("chat.settings")}>
@@ -2701,6 +2705,7 @@ export function ChatView(props: ChatViewProps) {
           {...(props.onServers === undefined || !live ? {} : { onServers: props.onServers })}
           {...(props.onChanges === undefined ? {} : { onChanges: props.onChanges })}
           {...(props.changesOpen === undefined ? {} : { changesOpen: props.changesOpen })}
+          links={props.links}
           onDelete={props.onDelete}
           {...(props.onSettings === undefined ? {} : { onSettings: props.onSettings })}
         />

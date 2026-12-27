@@ -54,6 +54,7 @@ export const runsModule = defineServerModule({
       fleet: ctx.services.use(FLEET),
       now: () => ctx.clock.now(),
       log: ctx.log,
+      plan: (context) => ctx.launch.plan(context),
       emit: (name, payload) => {
         void ctx.hooks.emit(name, payload);
       },

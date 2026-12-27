@@ -44,7 +44,15 @@ import {
 } from "@apex-hub/protocol";
 import { type Fleet, type MachineUser, machineRefusal } from "@apex-hub/server-fleet";
 import type { EventInput, Journal, SeqRange } from "@apex-hub/server-journal";
-import { type HookMap, type Logger, newId, type ServiceKey, serviceKey } from "@apex-hub/server-kernel";
+import {
+  type HookMap,
+  type LaunchContext,
+  type LaunchPlan,
+  type Logger,
+  newId,
+  type ServiceKey,
+  serviceKey,
+} from "@apex-hub/server-kernel";
 import {
   type ModeTrack,
   type Projections,
@@ -404,6 +412,7 @@ export interface RunsDeps {
     Partial<Pick<Fleet, "checkClaude" | "problemOf" | "setAway">>;
   readonly now: () => number;
   readonly log: Logger;
+  readonly plan?: (context: LaunchContext) => Pick<LaunchPlan, "args" | "env">;
   readonly emit: <
     K extends "runStarted" | "runEnded" | "runStopAsked" | "runPartial" | "sessionState" | "sessionNamed",
   >(
@@ -1886,6 +1895,8 @@ export function createRuns(deps: RunsDeps): Runs {
       deps.now(),
     );
     const store = storeFor(runId, input);
+    const { sessionId, grantId, cwd, resume } = input;
+    const plan = deps.plan?.({ sessionId, runId, grantId, cwd, resume });
     let entry: Live | null = null;
     const run = new ClaudeRun(
       host,
@@ -1903,6 +1914,7 @@ export function createRuns(deps: RunsDeps): Runs {
         ...(input.looping === true ? { looping: true } : {}),
         ...(input.ideas === true ? { ideas: true } : {}),
         ...(input.history === undefined ? {} : { history: input.history }),
+        ...(plan === undefined ? {} : { extraArgs: plan.args, env: plan.env }),
       },
       store,
       {

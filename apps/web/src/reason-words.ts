@@ -122,6 +122,20 @@ const en: Words = {
   file_no_answer: ["{machine} did not send the file.", "Try again."],
   file_link_old: ["This link to the file is too old.", "Start the download again."],
   files_many: ["Too many files are being downloaded from {machine}.", "Wait until one of them is done."],
+  previews_off: [
+    "This hub has no address for previews.",
+    "Whoever runs the hub sets APEX_HUB_PREVIEWS; the README says how.",
+  ],
+  previews_many: ["You already share {count} links.", "Close one first."],
+  preview_no_link: ["This is not a link to a site on this machine.", "Ask Claude for the address again."],
+  preview_not_yours: ["This link leads to no machine of yours.", "Sign in as the person who shared it."],
+  preview_unopened: ["The hub does not know yet what this page loads.", "Open the page once, then share it."],
+  preview_changed: ["The page loaded more things in the meantime.", "Look at the list again, then share it."],
+  preview_misses_page: ["The patterns leave out the page itself.", "Add a pattern that covers its address."],
+  preview_bad_pattern: [
+    "{pattern} is not a regular expression the hub can read.",
+    "Correct it and try again.",
+  ],
   nothing_to_fork: ["Claude has not answered anything before this point.", "Open a new session instead."],
   conversation_gone: [
     "Claude no longer has this conversation on {machine}.",
@@ -994,6 +1008,20 @@ const tr: Words = {
   file_no_answer: ["{machine} dosyayı göndermedi.", "Yeniden dene."],
   file_link_old: ["Bu dosya bağlantısı eskidi.", "İndirmeyi yeniden başlat."],
   files_many: ["{machine} makinesinden çok fazla dosya indiriliyor.", "Biri bitene kadar bekle."],
+  previews_off: [
+    "Bu hub'da önizleme adresi ayarlı değil.",
+    "Hub'ı kuran kişi APEX_HUB_PREVIEWS ayarını yazar; nasıl olduğu README'de.",
+  ],
+  previews_many: ["Zaten {count} link paylaşıyorsun.", "Önce birini kapat."],
+  preview_no_link: ["Bu, bu makinedeki bir sitenin linki değil.", "Adresi Claude'a yeniden sor."],
+  preview_not_yours: ["Bu link senin bir makinene gitmiyor.", "Linki paylaşan kişinin hesabıyla gir."],
+  preview_unopened: [
+    "Hub bu sayfanın neler yüklediğini henüz bilmiyor.",
+    "Sayfayı bir kez aç, sonra paylaş.",
+  ],
+  preview_changed: ["Sayfa bu arada başka şeyler de yükledi.", "Listeye yeniden bak, sonra paylaş."],
+  preview_misses_page: ["Desenler sayfanın kendisini kapsamıyor.", "Sayfanın adresine uyan bir desen ekle."],
+  preview_bad_pattern: ["{pattern}, hub'ın okuyabildiği bir regex değil.", "Düzeltip yeniden dene."],
   nothing_to_fork: ["Claude bu noktadan önce bir şey yanıtlamamış.", "Bunun yerine yeni oturum aç."],
   conversation_gone: [
     "Claude'da bu konuşma artık yok ({machine}).",

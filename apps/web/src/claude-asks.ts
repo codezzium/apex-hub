@@ -20,6 +20,7 @@ export interface ClaudeAsks extends MentionPort, TaskOutputPort {
   worktree(sessionId: string): WorktreePort;
   look(sessionId: string, path: string): Promise<MachineFileView>;
   offer(sessionId: string, path: string): Promise<MachineFile>;
+  preview(op: string, args: object, change?: boolean): Promise<unknown>;
 }
 
 export function claudeAsks(sync: Pick<SyncClient, "request">, newId: () => string): ClaudeAsks {
@@ -52,6 +53,8 @@ export function claudeAsks(sync: Pick<SyncClient, "request">, newId: () => strin
       list: async () => WorkspaceSchema.parse(await ask("worktree", { sessionId })),
       patch: async (asked) => FilePatchSchema.parse(await ask("patch", { sessionId, ...asked })),
     }),
+    preview: (op, args, change) =>
+      sync.request(`previews.${op}`, args, change === true ? { opId: newId() } : { resend: true }),
     look: async (sessionId, path) => MachineFileViewSchema.parse(await file("look", sessionId, path)),
     offer: async (sessionId, path) => MachineFileSchema.parse(await file("offer", sessionId, path)),
   };

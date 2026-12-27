@@ -545,7 +545,7 @@
   const SMALLEST_TEXT = 16;
   const SMALLEST_TOUCH = 36;
   const EXEMPT =
-    ".typeset a, [data-path], .effort-dot, .ev-line-act, :disabled, input[type='file'], [aria-hidden='true']";
+    ".typeset a, .bubble a, [data-path], .effort-dot, .ev-line-act, :disabled, input[type='file'], [aria-hidden='true']";
   const touch = (el) => {
     const box = el.getBoundingClientRect();
     const x = Math.round((box.left + box.right) / 2);

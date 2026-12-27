@@ -23,7 +23,7 @@ function sidebarOf(hub: Hub, userId: string) {
   const socket: Parameters<Hub["websocket"]["open"]>[0] = {
     data: { principal: { realm: "user", id: userId }, socketId: socketIds },
     send: (text) => {
-      const frame: HubFrame = JSON.parse(text);
+      const frame: HubFrame = JSON.parse(String(text));
       if (frame.t === "ev" && frame.topic === "sidebar" && frame.kind === "upsert") {
         const { state } = SessionSummarySchema.parse(frame.data);
         rows.push(...(state === null ? [] : [state]));

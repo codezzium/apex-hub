@@ -26,6 +26,7 @@ import {
 import { fakeDisk, fakeMachine, type ToldRecord } from "./folders";
 import { PAST_IDS } from "./past";
 import { samplePdf, samplePicture } from "./samples";
+import { sampleSite } from "./site";
 
 export interface DevHubOptions {
   readonly dataDir: string;
@@ -135,9 +136,11 @@ export async function startDevHub(options: DevHubOptions): Promise<DevHub> {
       0,
     ),
   });
-  hub
-    .service(FLEET)
-    .setConnector((target) => troubledTransport(troubles, target, fakeMachine(target.user, disk, recordOf)));
+  const site = sampleSite();
+  hub.service(FLEET).setConnector((target) => {
+    const machine = { ...fakeMachine(target.user, disk, recordOf), forward: site.forward };
+    return troubledTransport(troubles, target, machine);
+  });
   await hub.start();
 
   const auth = hub.service(AUTH);
@@ -165,6 +168,7 @@ export async function startDevHub(options: DevHubOptions): Promise<DevHub> {
       disk,
       async stop() {
         await server.stop(true);
+        await site.stop();
         await hub.close();
       },
     };

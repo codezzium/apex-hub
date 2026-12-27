@@ -1,8 +1,10 @@
 import { ConfigError, type Env, type HubConfig } from "@apex-hub/server-kernel";
+import { previewAddress } from "@apex-hub/server-previews";
 import { type PostgresSettings, TLS_MODES } from "@apex-hub/server-store";
 
 export const CLAUDE_UPDATES_ENV = "APEX_HUB_CLAUDE_UPDATES";
 export const HOST_CHECKS_ENV = "APEX_HUB_HOST_CHECKS";
+export const PREVIEWS_ENV = "APEX_HUB_PREVIEWS";
 export const TRUST_PROXY_ENV = "APEX_HUB_TRUST_PROXY";
 const DEFAULT_UPDATE_MINUTES = 60;
 const DEFAULT_CHECK_HOURS = 12;
@@ -82,11 +84,31 @@ function applySwitch(
   };
 }
 
+function withPreviews(config: HubConfig, address: string): HubConfig {
+  if (address === "") {
+    return config;
+  }
+  try {
+    previewAddress(address);
+  } catch {
+    throw new ConfigError(`${PREVIEWS_ENV} must look like https://*.example.com, got "${address}"`);
+  }
+  const current = config.modules.previews;
+  const settings = { ...(current?.settings ?? {}), address };
+  return { ...config, modules: { ...config.modules, previews: { ...current, settings } } };
+}
+
 export function applyEnvSettings(config: HubConfig, env: Env): HubConfig {
   const claude = switchOf(env, CLAUDE_UPDATES_ENV);
   const hosts = switchOf(env, HOST_CHECKS_ENV);
   return applySwitch(
-    applySwitch(config, claude, "updates", "claudeUpdateMinutes", DEFAULT_UPDATE_MINUTES),
+    applySwitch(
+      withPreviews(config, env[PREVIEWS_ENV]?.trim() ?? ""),
+      claude,
+      "updates",
+      "claudeUpdateMinutes",
+      DEFAULT_UPDATE_MINUTES,
+    ),
     hosts,
     "spaces",
     "hostCheckHours",

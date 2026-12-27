@@ -35,6 +35,7 @@
         "@apex-hub/server-journal": "workspace:*",
         "@apex-hub/server-kernel": "workspace:*",
         "@apex-hub/server-ops": "workspace:*",
+        "@apex-hub/server-previews": "workspace:*",
         "@apex-hub/server-projections": "workspace:*",
         "@apex-hub/server-realtime": "workspace:*",
         "@apex-hub/server-runs": "workspace:*",
@@ -269,6 +270,20 @@
       "version": "0.0.0",
       "dependencies": {
         "@apex-hub/server-kernel": "workspace:*",
+      },
+    },
+    "packages/server/previews": {
+      "name": "@apex-hub/server-previews",
+      "version": "0.0.0",
+      "dependencies": {
+        "@apex-hub/machine-ssh": "workspace:*",
+        "@apex-hub/protocol": "workspace:*",
+        "@apex-hub/server-fleet": "workspace:*",
+        "@apex-hub/server-kernel": "workspace:*",
+        "@apex-hub/server-sessions": "workspace:*",
+        "@apex-hub/server-store": "workspace:*",
+        "re2js": "2.12.0",
+        "zod": "4.6.7",
       },
     },
     "packages/server/projections": {
@@ -640,6 +655,8 @@
 
     "@apex-hub/server-ops": ["@apex-hub/server-ops@workspace:packages/server/ops"],
 
+    "@apex-hub/server-previews": ["@apex-hub/server-previews@workspace:packages/server/previews"],
+
     "@apex-hub/server-projections": ["@apex-hub/server-projections@workspace:packages/server/projections"],
 
     "@apex-hub/server-realtime": ["@apex-hub/server-realtime@workspace:packages/server/realtime"],
@@ -949,6 +966,8 @@
     "postcss": ["postcss@8.5.34", "", { "dependencies": { "nanoid": "^3.3.20", "picocolors": "^1.1.1", "source-map-js": "^1.2.4" } }, "sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw=="],
 
     "property-information": ["property-information@7.2.0", "", {}, "sha512-IAtzIB6sUiWaJYrX9smp3V46pBGbBeLFRGdh25kg1334VcBlD8HzhPeNIWQH9zhGmo2itIe25EHt9dQP7G5hmg=="],
+
+    "re2js": ["re2js@2.12.0", "", {}, "sha512-8S7gr9MkhrcdWTW90sQ/Qr9tpe2yljKXRyLznvrTAjxyz1oa3ZJ21el3Sjiyt9noQ7C9AZnvsKsvACW8WOyGEw=="],
 
     "react": ["react@19.3.1", "", {}, "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="],
 

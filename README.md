@@ -12,6 +12,7 @@ A fast, self-hosted web hub for running Claude Code sessions on your own Linux m
 - What Claude did, and the way back: every file that differs from the last commit with its lines, the output of a command while it runs in the background, taking back Claude's file changes since any message, and a new session that starts from any message.
 - Search (Ctrl+K) over everything you and Claude said in all your sessions; a hit opens the conversation right at that message.
 - Conversations you had with Claude Code before the hub: `/resume` in a session, or **Bring in a past conversation** on the New session page, lists those on the machine. The one you pick comes in with its messages and goes on where it stopped.
+- [Sites on the machine](#sites-on-the-machine): a web server that Claude started opens from its link in the chat, and you can share one page, some pages or the whole site with people who have no account.
 - MCP servers: a sign when one did not connect or needs a sign-in, and a window to connect it again, sign in or switch it off.
 - [Files and images in the chat](#files-in-the-chat): pick, paste or drop them; Claude gets the file, not a wall of base64.
 - Claude accounts: add several, put them in order, and sessions move to the next account when one hits its usage limit.
@@ -109,6 +110,33 @@ When Claude names a file, or reads or writes one, its path in the chat is underl
 - Text up to 512 KB and images up to 10 MB are shown in the page; the rest is offered as a download, at any size. HTML and SVG files are shown as text and never run.
 - The hub reads as the session's machine user and keeps no copy. A download link works only for you, for an hour.
 
+## Sites on the machine
+
+When Claude starts a web server and names its address, for example `http://127.0.0.1:8090/shop` or the same with the machine's own address, the link in its message opens through the hub, although nothing on the machine is open to the outside. Press it for a menu, or hold Ctrl (Cmd on a Mac) to open it in a new tab. Links in your own messages stay as you wrote them.
+
+Only you can open the site, signed in to the hub. **Share…** gives someone without an account a link, for 7 days, 30 days or without end:
+
+- **Only this page:** the page and what it loads, also what is embedded in it. The hub lists what it saw the page load when you opened it, so open the page once before.
+- **What fits a pattern:** the paths you write, with `*` for anything or as regular expressions ([RE2 syntax](https://github.com/google/re2/wiki/Syntax)). The dialog says whether all that the page asks for opens with them.
+- **The whole site:** every page on that port, sign-in and admin pages too.
+
+Good to know:
+
+- Without signing in, people can look but not send: forms and live connections (WebSockets) work only for you.
+- The bar above the chat counts the public links of the session. Close one there and it stops at once. Deleting the session or removing the machine closes its links too.
+- Servers need plain HTTP and a port from 1024 up. Listening on `127.0.0.1` is enough.
+- Every site gets an address of its own, `<machine>-<port>.<domain>`. On the computer that runs the hub that is `<machine>-<port>.localhost`, without any setting. A hub that you reach from elsewhere needs a domain for them, see [below](#an-address-for-the-sites).
+
+### An address for the sites
+
+Point a wildcard domain, for example `*.preview.example.com`, at the same place as the hub, with a certificate that covers it, and set it in `.env`:
+
+```sh
+APEX_HUB_PREVIEWS=https://*.preview.example.com
+```
+
+The reverse proxy has to pass the `Host` header on. Better take a domain that nothing else uses: what runs there is code from your machines, not from the hub. Without the setting, such links stay plain links on a hub with a public address. Tailscale Serve has no wildcard names, so it cannot carry them.
+
 ## Containers
 
 An admin can turn a Debian 13 machine into a pool of containers that people open for themselves:
@@ -136,17 +164,18 @@ If you build the image yourself, build it again instead of `pull`. From a git cl
 
 Copy `.env.example` to `.env` and change what you need. `bun run dev` reads `.env` from the repository root; Docker reads it through `--env-file .env`.
 
-| Variable                  | Default                             | What it does                                                                          |
-| ------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------- |
-| `APEX_HUB_HOST`           | `127.0.0.1`                         | The address the hub listens on. The Docker image uses `0.0.0.0` inside the container. |
-| `APEX_HUB_PORT`           | `8080`                              | The port the hub listens on.                                                          |
-| `APEX_HUB_DATA`           | `./data`                            | The folder for the database, keys and files.                                          |
-| `APEX_HUB_WEB_DIST`       | none                                | The built web app to serve, for example `apps/web/dist`.                              |
-| `APEX_HUB_CLAUDE_UPDATES` | `1`                                 | `1` keeps Claude current on every machine, `0` turns that off.                        |
-| `APEX_HUB_HOST_CHECKS`    | `1`                                 | `1` looks at your container hosts twice a day, `0` turns that off.                    |
-| `APEX_HUB_TRUST_PROXY`    | `0`                                 | `1` when only your own reverse proxy can reach the hub (see above).                   |
-| `APEX_HUB_IMAGE`          | `ghcr.io/codezzium/apex-hub:latest` | Docker only: the image to run.                                                        |
-| `APEX_HUB_PUBLISH_PORT`   | `8080`                              | Docker only: the port on this computer that reaches the hub.                          |
+| Variable                  | Default                             | What it does                                                                                                |
+| ------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `APEX_HUB_HOST`           | `127.0.0.1`                         | The address the hub listens on. The Docker image uses `0.0.0.0` inside the container.                       |
+| `APEX_HUB_PORT`           | `8080`                              | The port the hub listens on.                                                                                |
+| `APEX_HUB_DATA`           | `./data`                            | The folder for the database, keys and files.                                                                |
+| `APEX_HUB_WEB_DIST`       | none                                | The built web app to serve, for example `apps/web/dist`.                                                    |
+| `APEX_HUB_CLAUDE_UPDATES` | `1`                                 | `1` keeps Claude current on every machine, `0` turns that off.                                              |
+| `APEX_HUB_HOST_CHECKS`    | `1`                                 | `1` looks at your container hosts twice a day, `0` turns that off.                                          |
+| `APEX_HUB_TRUST_PROXY`    | `0`                                 | `1` when only your own reverse proxy can reach the hub (see above).                                         |
+| `APEX_HUB_PREVIEWS`       | none                                | Where [sites on the machines](#an-address-for-the-sites) open, for example `https://*.preview.example.com`. |
+| `APEX_HUB_IMAGE`          | `ghcr.io/codezzium/apex-hub:latest` | Docker only: the image to run.                                                                              |
+| `APEX_HUB_PUBLISH_PORT`   | `8080`                              | Docker only: the port on this computer that reaches the hub.                                                |
 
 With `APEX_HUB_CLAUDE_UPDATES=1` the hub reads Claude's latest version once an hour and runs `claude update` on every machine where it found an older Claude. Running sessions keep their Claude; new ones start on the new version. With `0` nothing runs on its own, but admins can still press Check now on the Admin page. Any other value stops the hub with an error.
 

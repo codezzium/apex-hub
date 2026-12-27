@@ -12,9 +12,9 @@ import {
 import { USERS } from "@apex-hub/server-identity";
 import { JOURNAL } from "@apex-hub/server-journal";
 import { manualClock } from "@apex-hub/server-kernel";
-import { REALTIME, type Realtime, type SocketData } from "@apex-hub/server-realtime";
+import { REALTIME, type Realtime } from "@apex-hub/server-realtime";
 import { RUNS } from "@apex-hub/server-runs";
-import type { Hub } from "./compose";
+import type { Hub, HubSocketData } from "./compose";
 import {
   boot,
   cleanup,
@@ -45,7 +45,7 @@ afterEach(async () => {
 });
 
 function serve(hub: Hub): string {
-  const server = Bun.serve<SocketData>({
+  const server = Bun.serve<HubSocketData>({
     hostname: "127.0.0.1",
     port: 0,
     fetch: (request, bunServer) =>

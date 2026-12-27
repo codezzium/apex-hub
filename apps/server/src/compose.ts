@@ -14,6 +14,8 @@ import {
   type Clock,
   createModuleContext,
   createRegistries,
+  type HostCall,
+  type HostSocket,
   type HubConfig,
   jsonLogger,
   type Logger,
@@ -66,20 +68,37 @@ export interface Hub {
   upgrade(request: Request, server: Upgrader): Promise<Response | undefined>;
   service<T>(key: ServiceKey<T>): T;
   fetch(request: Request, client?: string): Promise<Response>;
+  atHost(request: Request): ((call: HostCall) => Promise<Response | undefined>) | null;
   control(request: Request): Promise<Response>;
   close(): Promise<void>;
 }
 
+export interface HostSocketData {
+  readonly host: HostSocket;
+}
+
+export type HubSocketData = SocketData | HostSocketData;
+
 export interface Upgrader {
-  upgrade(request: Request, options: { data: SocketData }): boolean;
+  upgrade(
+    request: Request,
+    options: { data: HubSocketData; headers?: Readonly<Record<string, string>> },
+  ): boolean;
+}
+
+export interface HubSocket {
+  readonly data: HubSocketData;
+  send(data: string | Uint8Array): number;
+  getBufferedAmount(): number;
+  close(code?: number, reason?: string): void;
 }
 
 export interface HubWebSocket {
   readonly maxPayloadLength: number;
   readonly idleTimeout: number;
-  open(socket: Socket): void;
-  message(socket: Socket, message: string | Uint8Array): void;
-  close(socket: Socket): void;
+  open(socket: HubSocket): void;
+  message(socket: HubSocket, message: string | Uint8Array): void;
+  close(socket: HubSocket, code?: number, reason?: string): void;
 }
 
 export class HubStartError extends Error {
@@ -309,6 +328,8 @@ export async function composeHub(options: HubOptions): Promise<Hub> {
   const allModules = new Set(moduleIds);
   const realtime = registries.services.use("hub", allModules, REALTIME);
   const gates = new Map<number, Socket>();
+  const isHubs = (socket: HubSocket): socket is HubSocket & { readonly data: SocketData } =>
+    !("host" in socket.data);
   const gated = (socket: Socket): Socket => {
     if (store.remote === null) {
       return socket;
@@ -337,13 +358,30 @@ export async function composeHub(options: HubOptions): Promise<Hub> {
     websocket: {
       maxPayloadLength: OP_BODY_BYTES,
       idleTimeout: 60,
-      open: (socket) => realtime.open(gated(socket)),
-      message: (socket, message) => {
-        void realtime.message(gated(socket), message);
+      open: (socket) => {
+        if (isHubs(socket)) {
+          realtime.open(gated(socket));
+        } else if ("host" in socket.data) {
+          socket.data.host.open({
+            send: (data) => void socket.send(data),
+            close: (code, reason) => socket.close(code, reason),
+          });
+        }
       },
-      close: (socket) => {
-        realtime.close(gated(socket));
-        gates.delete(socket.data.socketId);
+      message: (socket, message) => {
+        if (isHubs(socket)) {
+          void realtime.message(gated(socket), message);
+        } else if ("host" in socket.data) {
+          socket.data.host.message(message);
+        }
+      },
+      close: (socket, code, reason) => {
+        if (isHubs(socket)) {
+          realtime.close(gated(socket));
+          gates.delete(socket.data.socketId);
+        } else if ("host" in socket.data) {
+          socket.data.host.close(code ?? 1005, reason ?? "");
+        }
       },
     },
     async upgrade(request, server) {
@@ -381,6 +419,20 @@ export async function composeHub(options: HubOptions): Promise<Hub> {
       return registries.services.use("hub", allModules, key);
     },
     fetch: (request, client) => once(respond(request, client)),
+    atHost(request) {
+      const matched = registries.hosts.find(request.headers.get("host"));
+      if (matched === null) {
+        return null;
+      }
+      return async (call) => {
+        try {
+          return await matched.def.fetch(request, call);
+        } catch (error) {
+          log.error("host kind failed", { kind: matched.kind, module: matched.owner, error });
+          return new Response("bad gateway", { status: 502 });
+        }
+      };
+    },
     control: (request) => once(control(request)),
     async close() {
       if (closed) {
@@ -392,14 +444,13 @@ export async function composeHub(options: HubOptions): Promise<Hub> {
     },
   };
   const respond = async (request: Request, client?: string): Promise<Response> => {
-    const matched = registries.hosts.find(request.headers.get("host"));
-    if (matched !== null) {
-      try {
-        return await matched.def.fetch(request);
-      } catch (error) {
-        log.error("host kind failed", { kind: matched.kind, module: matched.owner, error });
-        return new Response("bad gateway", { status: 502 });
-      }
+    const served = await hub.atHost(request)?.({
+      client: client ?? null,
+      patience: () => undefined,
+      upgrade: () => false,
+    });
+    if (served !== undefined) {
+      return served;
     }
     return withHeaders(await app.fetch(request, client === undefined ? {} : { client }));
   };

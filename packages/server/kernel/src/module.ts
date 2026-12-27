@@ -8,7 +8,7 @@ import type { FileRoute } from "./files";
 import type { HookHandler, HookMap, HookName } from "./hooks";
 import type { HostKindDefinition } from "./hosts";
 import type { ImportTarget } from "./importers";
-import type { LaunchHook } from "./launch";
+import type { LaunchContext, LaunchHook, LaunchPlan } from "./launch";
 import type { Logger } from "./log";
 import type { OpDefinition, OpResult } from "./ops";
 import type { ServiceKey, StopHook } from "./services";
@@ -51,6 +51,7 @@ export interface ModuleContext<S> {
   };
   readonly launch: {
     hook(name: string, fn: LaunchHook): void;
+    plan(context: LaunchContext): LaunchPlan;
   };
   readonly importers: {
     target<T>(name: string, def: ImportTarget<T>): void;

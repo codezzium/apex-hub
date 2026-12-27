@@ -8,6 +8,7 @@ import { identityModule } from "@apex-hub/server-identity";
 import { journalModule } from "@apex-hub/server-journal";
 import type { ServerModule } from "@apex-hub/server-kernel";
 import { opsModule } from "@apex-hub/server-ops";
+import { previewsModule } from "@apex-hub/server-previews";
 import { projectionsModule } from "@apex-hub/server-projections";
 import { realtimeModule } from "@apex-hub/server-realtime";
 import { runsModule } from "@apex-hub/server-runs";
@@ -28,6 +29,7 @@ export const coreServerModules: readonly AnyServerModule[] = [
   runsModule,
   attachmentsModule,
   filesModule,
+  previewsModule,
   accountsModule,
   spacesModule,
   updatesModule,

@@ -60,6 +60,15 @@ describe("hub settings from the environment", () => {
     expect([hours(both), minutes(both)]).toEqual([0, 0]);
   });
 
+  test("APEX_HUB_PREVIEWS is the address of the sites, and a wrong one is said at the start", () => {
+    const hubWith = (value: string) => applyEnvSettings(config(), { APEX_HUB_PREVIEWS: value });
+    expect(hubWith(" https://*.preview.example.com ").modules.previews).toEqual({
+      settings: { address: "https://*.preview.example.com" },
+    });
+    expect(hubWith("").modules.previews).toBeUndefined();
+    expect(() => hubWith("https://preview.example.com")).toThrow(ConfigError);
+  });
+
   test("APEX_HUB_TRUST_PROXY is off unless it is 1", () => {
     expect([trustsProxy({}), trustsProxy({ APEX_HUB_TRUST_PROXY: "0" })]).toEqual([false, false]);
     expect(trustsProxy({ APEX_HUB_TRUST_PROXY: "1" })).toBe(true);

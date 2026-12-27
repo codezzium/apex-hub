@@ -125,6 +125,7 @@ describe("hub composition", () => {
       "admin",
       "attachments",
       "files",
+      "previews",
       "search",
       "commands",
       "realtime",
@@ -333,7 +334,7 @@ describe("start-up failures", () => {
     const { hub } = await start(await dataDir(), { ...fixtureOn(), clash: { enabled: true, settings: {} } }, [
       clash,
     ]);
-    expect(hub.registries.hosts.kinds()).toEqual(["fixture.preview", "clash.preview"]);
+    expect(hub.registries.hosts.kinds()).toEqual(["previews.site", "fixture.preview", "clash.preview"]);
     expect(hub.registries.ops.has("clash.echo")).toBe(true);
   });
 

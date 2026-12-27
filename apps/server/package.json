@@ -19,6 +19,7 @@
     "@apex-hub/server-journal": "workspace:*",
     "@apex-hub/server-kernel": "workspace:*",
     "@apex-hub/server-ops": "workspace:*",
+    "@apex-hub/server-previews": "workspace:*",
     "@apex-hub/server-projections": "workspace:*",
     "@apex-hub/server-realtime": "workspace:*",
     "@apex-hub/server-runs": "workspace:*",

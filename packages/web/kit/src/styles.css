@@ -974,6 +974,20 @@ textarea.input {
   flex: none;
 }
 
+.menu-hint {
+  margin-left: auto;
+  padding-left: 1.5rem;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: var(--text-xs);
+}
+
+@media (pointer: coarse) {
+  .menu-hint {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
   .menu-item {
     min-height: 2.75rem;

@@ -1,8 +1,27 @@
 import type { Logger } from "./log";
 
+export interface HostLink {
+  send(data: string | Uint8Array): void;
+  close(code?: number, reason?: string): void;
+}
+
+export interface HostSocket {
+  open(link: HostLink): void;
+  message(data: string | Uint8Array): void;
+  close(code: number, reason: string): void;
+}
+
+export interface HostCall {
+  readonly client: string | null;
+  patience(seconds: number): void;
+  upgrade(socket: HostSocket, headers?: Readonly<Record<string, string>>): boolean;
+}
+
+export type HostAnswer = Response | undefined;
+
 export interface HostKindDefinition {
   match(host: string): boolean;
-  fetch(request: Request): Response | Promise<Response>;
+  fetch(request: Request, call: HostCall): HostAnswer | Promise<HostAnswer>;
 }
 
 export interface MatchedHost {

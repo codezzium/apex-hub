@@ -2,8 +2,7 @@ import { join } from "node:path";
 import { FILE_LIMITS } from "@apex-hub/protocol";
 import { clientOf, throughProxy } from "@apex-hub/server-identity";
 import { ConfigError, type Env, jsonLogger, type Logger, loadConfig } from "@apex-hub/server-kernel";
-import type { SocketData } from "@apex-hub/server-realtime";
-import { composeHub, type Hub } from "./compose";
+import { composeHub, type Hub, type HubSocketData } from "./compose";
 import { askRecover, openControl, type Recovered } from "./control";
 import { applyEnvSettings, postgresFrom, trustsProxy } from "./env-settings";
 import { productionModules } from "./modules";
@@ -22,12 +21,26 @@ export interface ServeOptions {
   readonly client?: (request: Request, peer: string | null) => string;
 }
 
-export function serveHub(hub: Hub, options: ServeOptions): Bun.Server<SocketData> {
-  return Bun.serve<SocketData>({
+export function serveHub(hub: Hub, options: ServeOptions): Bun.Server<HubSocketData> {
+  return Bun.serve<HubSocketData>({
     hostname: options.hostname,
     port: options.port,
     maxRequestBodySize: MAX_BODY_BYTES,
     fetch: (request, server) => {
+      const client = (): string | undefined =>
+        options.client?.(request, server.requestIP(request)?.address ?? null);
+      const atHost = hub.atHost(request);
+      if (atHost !== null) {
+        return atHost({
+          client: client() ?? null,
+          patience: (seconds) => server.timeout(request, seconds),
+          upgrade: (socket, headers) =>
+            server.upgrade(request, {
+              data: { host: socket },
+              ...(headers === undefined ? {} : { headers }),
+            }),
+        });
+      }
       const path = new URL(request.url).pathname;
       if (path === "/ws") {
         return hub.upgrade(request, server);
@@ -35,7 +48,7 @@ export function serveHub(hub: Hub, options: ServeOptions): Bun.Server<SocketData
       if (path.startsWith("/api/file/")) {
         server.timeout(request, FILE_IDLE_SECONDS);
       }
-      return hub.fetch(request, options.client?.(request, server.requestIP(request)?.address ?? null));
+      return hub.fetch(request, client());
     },
     websocket: hub.websocket,
   });
