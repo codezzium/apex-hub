@@ -1,12 +1,53 @@
-# apex-hub
+<h1 align="center">apex-hub</h1>
 
-A fast, self-hosted web hub for running Claude Code sessions on your own Linux machines and following them from any browser.
+<p align="center">
+  <b>Your coding agents on all your Linux machines, in one browser tab.</b><br>
+  Self-hosted, over SSH, with no daemon to install on the machines.
+</p>
 
-> **Status:** early release. The core is in place; a terminal is not there yet.
+<p align="center">Claude Code today. Codex, Grok and Gemini are next.</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#what-comes-next">What comes next</a> ·
+  <a href="https://github.com/codezzium/apex-hub/releases">Releases</a> ·
+  <a href="#license">License</a>
+</p>
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset=".github/readme/still.webp">
+  <img src=".github/readme/demo.webp" width="100%" alt="A session in apex-hub: the agent fixes a bug on a server, waits for permission, gets it from a phone, starts the site, and the site and the changed lines open in the browser">
+</picture>
+
+<p align="center"><sub>The real app, with a scripted sample session.</sub></p>
+
+## Why apex-hub
+
+- **Every machine on one page.** Your servers, your GPU box and the build machine, each with its sessions. You see at a glance which one works, which one is done and which one waits for you.
+- **Close the laptop.** The agent runs on the machine, not in your browser. Sessions go on when you close the tab or the hub restarts.
+- **Answer from your phone.** Permission requests, questions and plans open on any device you sign in from.
+- **Open what it built.** The link to a site on the machine opens through the hub, although nothing on the machine is open to the outside. Share one page, or all of it, with someone who has no account.
+- **Read every line that changed,** and take the agent's file changes back to any message.
+- **Work as a team.** You decide who gets which machine and which user on it, or let people open containers of their own.
+- **The agent stays itself.** The hub runs the agent's own program unmodified, signed in with your own account.
+
+You need one Linux host with Docker for the hub; [starting it](#quick-start) takes a few commands.
+
+## Agents
+
+| Agent       | In the hub  |
+| ----------- | ----------- |
+| Claude Code | works today |
+| Codex (GPT) | planned     |
+| Grok        | planned     |
+| Gemini      | planned     |
+
+> **Status:** early release. What the sections below describe works with Claude Code. The code is [fair source](#license): use it, change it and host it yourself for anything but a competing product.
 
 ## What it does
 
-- Runs Claude Code sessions on your machines over SSH. No agent is installed on the machines; Claude Code runs unmodified, signed in with your own Claude account.
+- Runs Claude Code sessions on your machines over SSH. No daemon is installed on the machines; Claude Code runs unmodified, signed in with your own Claude account.
 - Sessions keep running when you close the browser or the hub restarts. Loops (`CronCreate`, `ScheduleWakeup`) keep going too.
 - A chat screen built for speed: streaming replies, folded tool rows, permission requests that you allow once or together with the rule Claude offers to keep, Claude's questions and plans answered right in the chat, model, effort and permission mode, a `/` menu with Claude's own commands, the files of the project when you type `@`, Claude's guess for your next message (Tab takes it), how much of the account's limit is used, and what fills the context.
 - What Claude did, and the way back: every file that differs from the last commit with its lines, the output of a command while it runs in the background, taking back Claude's file changes since any message, and a new session that starts from any message.
@@ -20,6 +61,18 @@ A fast, self-hosted web hub for running Claude Code sessions on your own Linux m
 - Keeps Claude Code up to date on every machine, once an hour (can be turned off).
 - Admins can turn a Debian 13 machine into a [container pool](#containers), so people open their own containers. The hub installs Incus there once you approve it.
 - English and Turkish, light and dark theme.
+
+## What comes next
+
+No dates yet:
+
+- **More agents:** Codex (GPT), Grok and Gemini beside Claude Code, with the same chat, permissions, changed files and phone view.
+- **A terminal and a code editor** in the browser, on the machine of the session.
+- **Moving a session** to another machine, and the load of each machine next to its sessions.
+- **A voice assistant** that starts and follows sessions for you.
+- **Apps** for Windows and for phones.
+
+Something missing? [Open an issue](https://github.com/codezzium/apex-hub/issues).
 
 ## Requirements
 
