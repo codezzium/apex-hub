@@ -1831,7 +1831,7 @@ const sideScenarios = (phone: boolean): readonly Scenario[] => {
       name: "side bar: the menu of a row",
       setup: list,
       act: rowMenu(SPARE),
-      expect: `document.querySelectorAll('[role="menu"] [role^="menuitem"]').length === 7`,
+      expect: `document.querySelectorAll('[role="menu"] [role^="menuitem"]').length === ${phone ? 7 : 8}`,
       after: [pressEscape],
     },
     {

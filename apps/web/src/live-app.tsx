@@ -1155,13 +1155,13 @@ export function LiveApp({
   const dockFor = (id: string): boolean =>
     roomy && asks !== undefined && (hub.sessions.get(id) ?? hub.archived.get(id))?.readOnly !== true;
   const dock =
-    session !== null && worktree !== null && docked && dockFor(session.id) ? (
+    currentId !== null && feed?.denied !== true && worktree !== null && docked && dockFor(currentId) ? (
       <aside
         className="changes-side"
         aria-label={i18n.t("chat.session.changes")}
-        aria-busy={chatPanels.page === null || undefined}
+        aria-busy={chatPanels.page === null || session === null || undefined}
       >
-        {chatPanels.page === null ? null : (
+        {chatPanels.page === null || session === null ? null : (
           <chatPanels.page.ChangesDock
             key={`${session.grantId}\u0000${session.cwd}`}
             i18n={i18n}

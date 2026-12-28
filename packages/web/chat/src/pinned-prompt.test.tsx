@@ -93,9 +93,11 @@ test("the pin waits until it is steady, and a change that hides it for a moment 
   await later(300);
   expect(pin()).toBeNull();
   seen = "answer";
-  draw("b");
+  draw();
+  await later(400);
   expect(pin()).toBe("yaz");
-  seen = "ask";
-  draw("c");
+  draw("b");
   expect(pin()).toBeNull();
+  await later(400);
+  expect(pin()).toBe("yaz");
 });
