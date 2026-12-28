@@ -1,38 +1,47 @@
 <h1 align="center">apex-hub</h1>
 
 <p align="center">
-  <b>Your coding agents on all your Linux machines, in one browser tab.</b><br>
-  Self-hosted, over SSH, with no daemon to install on the machines.
+  <b>Tell it what you want. Leave. Follow from anywhere.</b><br>
+  Coding agents on your own server, in one browser tab. Everything stays under your control.
 </p>
 
 <p align="center">Claude Code today. Codex, Grok and Gemini are next.</p>
 
 <p align="center">
+  <a href="https://apexdock.net"><b>Website</b></a> ·
+  <a href="https://apexdock.net/docs/">Docs</a> ·
+  <a href="https://apexdock.net/changelog/">What's new</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#what-it-does">What it does</a> ·
-  <a href="#what-comes-next">What comes next</a> ·
-  <a href="https://github.com/codezzium/apex-hub/releases">Releases</a> ·
   <a href="#license">License</a>
 </p>
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset=".github/readme/still.webp">
-  <img src=".github/readme/demo.webp" width="100%" alt="A session in apex-hub: the agent fixes a bug on a server, waits for permission, gets it from a phone, starts the site, and the site and the changed lines open in the browser">
+  <img src=".github/readme/demo.webp" width="100%" alt="A person tells the agent what they want and leaves; it works on in auto mode, the person follows on a phone and comes back to finished work, a running site and the changed lines">
 </picture>
 
 <p align="center"><sub>The real app, with a scripted sample session.</sub></p>
 
 ## Why apex-hub
 
-- **Every machine on one page.** Your servers, your GPU box and the build machine, each with its sessions. You see at a glance which one works, which one is done and which one waits for you.
-- **Close the laptop.** The agent runs on the machine, not in your browser. Sessions go on when you close the tab or the hub restarts.
-- **Answer from your phone.** Permission requests, questions and plans open on any device you sign in from.
+- **Say it once, then go.** In auto mode the agent looks for the cause, changes the code, runs the tests and goes on without asking at every step. Close the laptop: it runs on the machine, not in your browser.
+- **Follow from anywhere.** The same session, live, on every device you sign in from. Read along, add a line or stop it. If you want to approve each step, switch to manual and answer from your phone.
+- **Your server, your rules.** Your code, chats and keys live on machines you own. There is no server of ours in between, and no seats or hours to pay us for.
+- **Everything it needs is there.** Your databases, Docker, GPU and private network are right where the agent works.
+- **Many at once.** All sessions on all machines in one list: which one works, which one is done and which one needs you.
 - **Open what it built.** The link to a site on the machine opens through the hub, although nothing on the machine is open to the outside. Share one page, or all of it, with someone who has no account.
 - **Read every line that changed,** and take the agent's file changes back to any message.
 - **Work as a team.** You decide who gets which machine and which user on it, or let people open containers of their own.
-- **The agent stays itself.** The hub runs the agent's own program unmodified, signed in with your own account.
 
-You need one Linux host with Docker for the hub; [starting it](#quick-start) takes a few commands.
+## Let your AI set it up
+
+Paste this into Claude Code or another agent on the Linux host that should run the hub:
+
+```text
+Read https://apexdock.net/install.md and set up apex-hub on this machine with me.
+```
+
+Or do it yourself: you need Docker and [a few commands](#quick-start).
 
 ## Agents
 
@@ -65,15 +74,14 @@ You need one Linux host with Docker for the hub; [starting it](#quick-start) tak
 
 ## What comes next
 
-No dates yet:
+In the works for the next version:
 
-- **More agents:** Codex (GPT), Grok and Gemini beside Claude Code, with the same chat, permissions, changed files and phone view.
-- **A terminal and a code editor** in the browser, on the machine of the session.
-- **Moving a session** to another machine, and the load of each machine next to its sessions.
-- **A voice assistant** that starts and follows sessions for you.
-- **Apps** for Windows and for phones.
+- **Sessions in tabs and side by side,** so that several chats stay open at once.
+- **Windows PCs as machines,** beside your Linux servers.
 
-Something missing? [Open an issue](https://github.com/codezzium/apex-hub/issues).
+After that, without dates: Codex (GPT), Grok and Gemini with the same chat, permissions and phone view; a terminal and a code editor in the browser; moving a session to another machine; the load of each machine; a voice assistant; apps for Windows and for phones.
+
+[What's new](https://apexdock.net/changelog/) lists every release and where these stand. Something missing? [Open an issue](https://github.com/codezzium/apex-hub/issues).
 
 ## Requirements
 
