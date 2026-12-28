@@ -111,7 +111,7 @@ describe("what claude tells beside its answers", () => {
     "running work is moved to the background once, by its owner only, and is told when it ends",
     async () => {
       const { state, rows, send, move, other } = await start();
-      await send("long 60");
+      await send("long 400");
       const running = async () => {
         const row = (await rows()).findLast((entry) => entry.type === "tool");
         return row?.type === "tool" && row.task !== undefined ? row : null;
@@ -126,7 +126,7 @@ describe("what claude tells beside its answers", () => {
       expect((await state()).tasks).toHaveLength(1);
       expect((await running())?.task).toMatchObject({ background: true, status: "running" });
       expect(await move(toolUseId)).toBe("task_not_moved");
-      await until(async () => (await state()).tasks.length === 0, "the end of the work");
+      await until(async () => (await state()).tasks.length === 0, "the end of the work", 10_000);
       expect((await rows()).some((row) => row.type === "notice" && row.subtype === "task_done")).toBe(true);
     },
     LONG,

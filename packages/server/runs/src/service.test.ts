@@ -1400,11 +1400,11 @@ const problemOf = async (job: Promise<unknown>): Promise<unknown> => {
 };
 
 describe("messages that stand in line at Claude", () => {
-  const busy = async () => {
+  const busy = async (work = "wait 60000", shows = "busy") => {
     const w = world();
     const runs = hub(w, null);
-    const running = say(runs, "slow 80");
-    await until(() => status(w) === "busy" && inLine(w, running), "a running turn");
+    const running = say(runs, work);
+    await until(() => status(w) === shows && inLine(w, running), "a running turn");
     const next = say(runs, "say next");
     const last = say(runs, "say last");
     await until(() => inLine(w, next, last), "two messages in line");
@@ -1412,9 +1412,12 @@ describe("messages that stand in line at Claude", () => {
   };
 
   test("are taken back one by one, and the others are answered", async () => {
-    const { w, runs, next, last } = await busy();
+    const { w, runs, next, last } = await busy("tool ls", "waiting_answer");
     expect(await runs.takeOneBack(SESSION, next)).toEqual({ opIds: [next] });
     expect(await runs.takeOneBack(SESSION, next)).toEqual({ opIds: [] });
+    const requestId = w.projections.get(SESSION)?.pending[0]?.requestId ?? "";
+    const updatedInput = runs.requestInput(SESSION, requestId);
+    await runs.answer(SESSION, requestId, { allow: true, updatedInput });
     await until(() => spoken(w).includes("last"), "the last answer");
     await until(() => status(w) === "ready", "a quiet session");
     expect(spoken(w)).not.toContain("next");
@@ -1480,7 +1483,7 @@ describe("messages that stand in line at Claude", () => {
   });
 
   test("a quiet question works beside a turn, and every way to get no answer has a name", async () => {
-    const { w, runs } = await busy();
+    const { w, runs } = await busy("slow 80");
     expect(await runs.question(SESSION, { subtype: "get_settings" })).toMatchObject({ applied: {} });
     expect(await problemOf(runs.question(SESSION, { subtype: "nothing_like_this" }))).toBe(
       "claude_lacks_this",
@@ -1512,7 +1515,7 @@ describe("messages that stand in line at Claude", () => {
   });
 
   test("a Claude that gives no answer is told as such, and the message stays", async () => {
-    const { w, runs, next } = await busy();
+    const { w, runs, next } = await busy("slow 80");
     const [run] = w.machine.runs.values();
     const real = run?.fake.input.bind(run.fake);
     Object.assign(run?.fake ?? {}, {

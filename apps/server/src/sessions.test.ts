@@ -957,7 +957,7 @@ describe("sessions through the op API", () => {
       await data(hub, ayse.id, "sessions.send", { sessionId, text }, opId);
       return opId;
     };
-    await send("slow 200");
+    await send("slow 60000");
     await until(async () => (await statusOf(hub, ayse.id, sessionId)) === "busy", "a running turn");
     const next = await send("say sıradaki");
     const last = await send("say sonuncu");

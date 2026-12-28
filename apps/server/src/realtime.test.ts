@@ -937,9 +937,17 @@ describe("Claude's activity over the socket", () => {
   });
 
   test("a message queued behind a running turn keeps the session busy between the two turns", async () => {
-    const { statuses, latest, results, send } = await open();
-    await send("slow 8");
+    const { hub, ayse, session, client, topic, statuses, latest, results, send } = await open();
+    const inLine = () =>
+      client
+        .events(topic)
+        .filter((item) => item.kind === "command_lifecycle" && item.payload.includes('"queued"')).length;
+    await send("tool ls");
+    await untilFrames(() => latest()?.status === "waiting_answer", "a question that holds the turn");
+    const requestId = latest()?.pending[0]?.requestId ?? "";
     await send("say ikinci");
+    await untilFrames(() => inLine() === 2, "the second message in line");
+    await data(hub, ayse.id, "sessions.answer", { sessionId: session.id, requestId, allow: true }, uuid());
     await untilFrames(() => results() === 2 && latest()?.status === "ready", "both turns", 5000);
     const list = statuses();
     const firstBusy = list.indexOf("busy");

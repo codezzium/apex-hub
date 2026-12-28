@@ -146,12 +146,14 @@ describe("models follow the account in use", () => {
     const session = await create();
     const state = async () =>
       (
-        await data<{ state: { status: string; model: string | null; effort: string | null } }>(
-          hub,
-          ayse.id,
-          "sessions.get",
-          { sessionId: session.id },
-        )
+        await data<{
+          state: {
+            status: string;
+            pending: { requestId: string }[];
+            model: string | null;
+            effort: string | null;
+          };
+        }>(hub, ayse.id, "sessions.get", { sessionId: session.id })
       ).state;
     const type = async (text: string, said: string) => {
       await data(hub, ayse.id, "sessions.send", { sessionId: session.id, text }, uuid());
@@ -171,11 +173,14 @@ describe("models follow the account in use", () => {
     expect(await state()).toMatchObject({ model: "haiku", effort: "low" });
     const line = (text: string) =>
       data(hub, ayse.id, "sessions.send", { sessionId: session.id, text }, uuid());
-    await line("wait 5");
+    await line("tool ls");
+    await until(async () => (await state()).pending.length === 1, "a question that holds Claude");
+    const requestId = (await state()).pending[0]?.requestId;
     const dropped = uuid();
     await data(hub, ayse.id, "sessions.send", { sessionId: session.id, text: "/effort auto" }, dropped);
     await data(hub, ayse.id, "sessions.takeBack", { sessionId: session.id, messageId: dropped }, uuid());
-    await until(async () => (await state()).status === "ready", "the end of the wait");
+    await data(hub, ayse.id, "sessions.answer", { sessionId: session.id, requestId, allow: true }, uuid());
+    await until(async () => (await state()).status === "ready", "the end of the held turn");
     await line("/model sonnet");
     await line("/effort high");
     await until(async () => (await state()).effort === "high", "both options typed in a row");
