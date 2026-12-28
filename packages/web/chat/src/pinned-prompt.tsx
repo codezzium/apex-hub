@@ -62,20 +62,21 @@ export function PinnedPrompt({
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const latest = useRef(rows);
   latest.current = rows;
-  const look = useCallback((): void => {
+  const look = useCallback((): Prompt | null => {
     const next =
       log.current === null || list.current === null
         ? null
         : promptAbove(latest.current, firstSeenIn(log.current, list.current));
     setPrompt((last) => (last?.key === next?.key && last?.text === next?.text ? last : next));
+    return next;
   }, [log, list]);
   const [said, setSaid] = useState<Prompt | null>(null);
   const about = useRef(sessionId);
   useEffect(() => {
-    look();
+    const next = look();
     if (about.current !== sessionId) {
       about.current = sessionId;
-      setSaid(null);
+      setSaid((last) => (last?.text === next?.text ? next : null));
     }
   });
   useEffect(() => {

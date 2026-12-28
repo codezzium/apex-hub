@@ -868,7 +868,7 @@ const emptyDesk = `(async () => {
   }
   document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 })()`;
-const oneKept = [rail("Dev"), emptyDesk, row("Try the dev hub"), typedHere("half a thought")];
+const oneKept = [rail("Dev"), emptyDesk, row("Try the dev hub"), side, typedHere("half a thought")];
 const twoTabs = [...oneKept, row("Long history"), typedHere("another one")];
 const twoSides = [...twoTabs, splitNow, until(shownBeside("Try the dev hub", "Long history"), "two sides")];
 const tabScenarios = (phone: boolean): readonly Scenario[] =>

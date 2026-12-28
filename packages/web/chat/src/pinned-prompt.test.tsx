@@ -57,8 +57,9 @@ test("the pin waits until it is steady, and a change that hides it for a moment 
     row.getBoundingClientRect = () => new DOMRect(0, 0, 100, key === seen ? 200 : 10);
     list.append(row);
   }
-  const rows: Row[] = [
-    { type: "user", key: "ask", seq: 1, text: "yaz" },
+  let asked = "yaz";
+  const rows = (): Row[] => [
+    { type: "user", key: "ask", seq: 1, text: asked },
     { type: "assistant", key: "answer", seq: 2, text: "tamam" },
   ];
   root = createRoot(place);
@@ -70,7 +71,7 @@ test("the pin waits until it is steady, and a change that hides it for a moment 
           sessionId={sessionId}
           log={{ current: log }}
           list={{ current: list }}
-          rows={rows}
+          rows={rows()}
           onGo={() => {}}
         />,
       ),
@@ -96,8 +97,11 @@ test("the pin waits until it is steady, and a change that hides it for a moment 
   draw();
   await later(400);
   expect(pin()).toBe("yaz");
+  draw("copy");
+  expect(pin()).toBe("yaz");
+  asked = "sil";
   draw("b");
   expect(pin()).toBeNull();
   await later(400);
-  expect(pin()).toBe("yaz");
+  expect(pin()).toBe("sil");
 });
