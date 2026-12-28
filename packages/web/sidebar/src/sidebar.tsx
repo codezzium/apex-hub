@@ -109,7 +109,6 @@ export interface SidebarProps {
   readonly searchAsked?: number;
   readonly onAnswer?: (sessionId: string, question: QuickQuestion, choice: string) => void;
   readonly onSelect: (sessionId: string) => void;
-  readonly onKeep?: (sessionId: string) => void;
   readonly onBeside?: (sessionId: string) => void;
   readonly carrier?: RowCarrier | null;
   readonly onNew: () => void;
@@ -186,7 +185,6 @@ function SessionRow({
   i18n,
   now,
   onSelect,
-  onKeep,
   onPrefetch,
   onAnswer,
   onTitle,
@@ -200,7 +198,6 @@ function SessionRow({
   readonly i18n: I18n;
   readonly now: number;
   readonly onSelect: (id: string) => void;
-  readonly onKeep?: (id: string) => void;
   readonly onPrefetch?: (id: string) => void;
   readonly onAnswer?: (id: string, question: QuickQuestion, choice: string) => void;
   readonly onTitle: ((title: string | null) => void) | null;
@@ -264,7 +261,6 @@ function SessionRow({
         aria-current={current ? "page" : undefined}
         inert={onTitle !== null}
         onClick={() => onSelect(session.id)}
-        {...(onKeep === undefined ? {} : { onDoubleClick: () => onKeep(session.id) })}
         onPointerEnter={(event) => {
           if (onPrefetch === undefined || current || event.pointerType !== "mouse") {
             return;
@@ -467,7 +463,6 @@ function Group({
                   band={rowBand(session, view.activeFirst, folder)}
                   onSelect={props.onSelect}
                   onTitle={renaming === session.id ? onTitle : null}
-                  {...(props.onKeep === undefined ? {} : { onKeep: props.onKeep })}
                   {...(props.onPrefetch === undefined ? {} : { onPrefetch: props.onPrefetch })}
                   {...(props.onAnswer === undefined ? {} : { onAnswer: props.onAnswer })}
                 />

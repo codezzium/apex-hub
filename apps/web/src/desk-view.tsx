@@ -9,7 +9,7 @@ import type { DESK_TOOLS } from "./late";
 export interface DeskViewProps {
   readonly acts: DeskActs | null;
   readonly onActive: (groupId: string, pressed: boolean) => void;
-  readonly onKeep: (tabId: string) => void;
+  readonly onWrite: (tabId: string) => void;
   readonly i18n: I18n;
   readonly box: RefObject<HTMLDivElement | null>;
   readonly layout: Layout;
@@ -46,13 +46,9 @@ export function DeskView(props: DeskViewProps) {
             style={{ left: share(x), top: share(y), width: share(w), height: share(h) }}
             onPointerDownCapture={() => props.onActive(group.id, true)}
             onFocusCapture={() => props.onActive(group.id, false)}
-            onInputCapture={(event) => {
-              if (
-                tab?.kept === false &&
-                event.target instanceof Element &&
-                event.target.closest(".composer")
-              ) {
-                props.onKeep(tab.id);
+            onInputCapture={({ target }) => {
+              if (tab !== undefined && target instanceof Element && target.closest(".composer") !== null) {
+                props.onWrite(tab.id);
               }
             }}
           >

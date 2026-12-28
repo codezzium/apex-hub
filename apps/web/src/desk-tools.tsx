@@ -297,7 +297,6 @@ export function TabBar({
                       acts.onClose([tab.id]);
                     }
                   }}
-                  onDoubleClick={() => acts.onKeep(tab.id)}
                   onContextMenu={(event) => {
                     event.preventDefault();
                     const { clientX, clientY } = event;

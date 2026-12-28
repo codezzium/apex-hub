@@ -24,6 +24,7 @@ export interface DeskNeeds {
   readonly set: (next: (desks: Desks) => Desks) => void;
   readonly moved: (view: Shown | undefined) => void;
   readonly keep: (tabId: string) => void;
+  readonly pickedTwice: (id: string) => boolean;
   readonly rename: (sessionId: string, title: string) => void;
   readonly noRoom: () => void;
 }
@@ -73,6 +74,9 @@ export function createActs(needs: DeskNeeds): DeskActs {
         on((desk) => activate(desk, tabId)),
         { after: focusComposer },
       );
+      if (needs.pickedTwice(tabId)) {
+        needs.keep(tabId);
+      }
     },
     onKeep: needs.keep,
     onClose(tabIds) {

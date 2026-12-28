@@ -68,6 +68,7 @@ import {
   openIn,
   roomForDock,
   type Shown,
+  sameView,
   type Tab,
   tabsOf,
   tabWith,
@@ -107,6 +108,7 @@ const NO_ACCOUNTS: readonly Account[] = [];
 const NO_GRANTS: readonly GrantSummary[] = [];
 const NO_ROWS: readonly SidebarSession[] = [];
 const SIDE_REM = 21.5;
+const TWICE_MS = 500;
 
 type PasswordForm = typeof import("./sign-in")["PasswordDialog"];
 
@@ -509,9 +511,8 @@ export function LiveApp({
     let current = true;
     for (const id of strays.split(" ")) {
       store.lookup(id).then(
-        () => {
-          const { sessions, archived } = store.getSnapshot();
-          if (current && !sessions.has(id) && !archived.has(id)) {
+        (exists) => {
+          if (current && !exists) {
             const gone = tabWith(deskOf(desksNow.current), { kind: "session", id });
             setDesk((desks) => withDesk(desks, desks.at, closeTabs(deskOf(desks), [gone?.id ?? ""])));
           }
@@ -532,12 +533,15 @@ export function LiveApp({
     return at === undefined || spaceId === null || at === spaceId || !activeSpaces.has(at) ? null : at;
   };
   const go = useCallback(
-    (next: View, { keep = "push", from = null, kept = false, instead, focus = false }: Move = {}) => {
-      moves.current += 1;
+    (next: View, { keep = "push", from = null, kept = false, instead, focus = false, asked }: Move = {}) => {
+      const behind = asked !== undefined && asked !== moves.current && !isSmall();
+      if (!behind) {
+        moves.current += 1;
+      }
       if (next.kind === "session") {
         store.open(next.id);
       }
-      const home = next.kind === "session" ? homeFor.current(next.id) : null;
+      const home = next.kind === "session" && !behind ? homeFor.current(next.id) : null;
       change(
         (desks) => {
           if (next.kind === "none") {
@@ -547,7 +551,7 @@ export function LiveApp({
           const at = home ?? desks.at;
           const before = desks.all[at] ?? EMPTY_DESK;
           const old = instead === undefined ? undefined : tabWith(before, instead)?.id;
-          const how = { kept: kept && !isSmall(), ...(old === undefined ? {} : { instead: old }) };
+          const how = { kept: kept && !isSmall(), behind, ...(old === undefined ? {} : { instead: old }) };
           return withDesk(desks, at, openIn(before, next, how));
         },
         {
@@ -556,16 +560,22 @@ export function LiveApp({
             if (home !== null) {
               selectSpace(home);
             }
-            setCameFrom(from);
+            if (!behind) {
+              setCameFrom(from);
+            }
             if (isNarrow()) {
               setSidebarOpen(false);
             }
           },
-          ...(focus ? { after: focusComposer } : {}),
+          after: () => {
+            if (focus && !behind && sameView(activeView(deskOf(desksNow.current)), next)) {
+              focusComposer();
+            }
+          },
         },
       );
     },
-    [store, change, selectSpace],
+    [store, change, selectSpace, desksNow],
   );
 
   const [searchAsked, setSearchAsked] = useState(0);
@@ -629,9 +639,10 @@ export function LiveApp({
   );
   const onPastOpen = useCallback(
     (id: string) => {
+      const asked = moves.current;
       void feedLoaded(store, id).then(() => {
         setPastPlace(null);
-        go({ kind: "session", id }, { kept: true });
+        go({ kind: "session", id }, { kept: true, focus: true, asked });
       });
     },
     [store, go],
@@ -772,13 +783,6 @@ export function LiveApp({
   };
   useEffect(() => later?.watchChatEscape(() => leave.current()), [later]);
 
-  const selectSession = useCallback(
-    (id: string) => {
-      const byKey = document.activeElement?.matches(".srow-a:focus-visible") === true;
-      go({ kind: "session", id }, { focus: !byKey });
-    },
-    [go],
-  );
   const keep = useCallback(
     (tabId: string) => {
       if (!isSmall()) {
@@ -787,9 +791,28 @@ export function LiveApp({
     },
     [setDesk],
   );
-  const keepSession = useCallback(
-    (id: string) => keep(tabWith(deskOf(desksNow.current), { kind: "session", id })?.id ?? ""),
-    [keep, desksNow],
+  const picked = useRef({ id: "", at: Number.NEGATIVE_INFINITY });
+  const pickedTwice = useCallback((id: string): boolean => {
+    const { id: before, at } = picked.current;
+    picked.current = { id, at: performance.now() };
+    return before === id && picked.current.at - at < TWICE_MS;
+  }, []);
+  const selectSession = useCallback(
+    (id: string) => {
+      const byKey = document.activeElement?.matches(".srow-a:focus-visible") === true;
+      go({ kind: "session", id }, { focus: !byKey });
+      if (pickedTwice(id)) {
+        keep(tabWith(deskOf(desksNow.current), { kind: "session", id })?.id ?? "");
+      }
+    },
+    [go, pickedTwice, keep, desksNow],
+  );
+  const onWrite = useCallback(
+    (tabId: string) => {
+      moves.current += 1;
+      keep(tabId);
+    },
+    [keep],
   );
   const onActive = useCallback(
     (groupId: string, pressed: boolean) => {
@@ -798,6 +821,7 @@ export function LiveApp({
         woke.current = sleeping;
       }
       if (sleeping) {
+        moves.current += 1;
         setDesk((desks) => withDesk(desks, desks.at, activateGroup(deskOf(desks), groupId)));
       }
     },
@@ -818,10 +842,11 @@ export function LiveApp({
           }
         },
         keep,
+        pickedTwice,
         rename: (id, title) => void store.rename(id, title).catch(refused("rename")),
         noRoom: () => toast.info(said.current.t("desk.noRoom"), { id: "desk:room" }),
       }) ?? null,
-    [tools, store, change, setDesk, desksNow, keep, refused],
+    [tools, store, change, setDesk, desksNow, keep, pickedTwice, refused],
   );
   const carrier = small ? null : (deskActs?.carrier ?? null);
   useEffect(() => tools?.watchTyping(), [tools]);
@@ -830,10 +855,11 @@ export function LiveApp({
   const startIn = useCallback(
     (group: SidebarGroup) => {
       if (group.grantId !== null) {
+        const asked = moves.current;
         store
           .create({ grantId: group.grantId, cwd: group.cwd })
           .then(
-            (created) => go({ kind: "session", id: created.id }, { kept: true, focus: true }),
+            (created) => go({ kind: "session", id: created.id }, { kept: true, focus: true, asked }),
             refused("create"),
           );
       }
@@ -1244,7 +1270,7 @@ export function LiveApp({
     <DeskView
       acts={deskActs}
       onActive={onActive}
-      onKeep={keep}
+      onWrite={onWrite}
       i18n={i18n}
       box={deskBox}
       layout={start === null ? layout : { panes: [], splits: [], bars: false }}
@@ -1287,7 +1313,6 @@ export function LiveApp({
         finder={finder}
         searchAsked={searchAsked}
         onSelect={selectSession}
-        onKeep={keepSession}
         {...(small || deskActs === null ? {} : { onBeside: deskActs.onBeside })}
         carrier={carrier}
         onNew={startNew}

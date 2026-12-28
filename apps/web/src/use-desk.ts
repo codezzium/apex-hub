@@ -119,7 +119,7 @@ export function useDesks({
         });
         after();
       };
-      if (still || isSplit(before) || isSplit(now)) {
+      if (still || (now === before && !isSmall()) || isSplit(before) || isSplit(now)) {
         draw();
       } else {
         viewTransition(draw);

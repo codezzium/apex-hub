@@ -216,33 +216,43 @@ export const keepTab = (desk: Desk, tabId: string): Desk =>
 export function openIn(
   desk: Desk,
   view: Shown,
-  { kept = false, instead }: { readonly kept?: boolean; readonly instead?: string } = {},
+  {
+    kept = false,
+    instead,
+    behind = false,
+  }: { readonly kept?: boolean; readonly instead?: string; readonly behind?: boolean } = {},
 ): Desk {
   const open = tabWith(desk, view);
   if (open !== undefined) {
-    const shown = activate(
-      changeTab(desk, open.id, (tab) =>
-        hashOf(tab.view) === hashOf(view) && (tab.kept || !kept)
-          ? tab
-          : { ...tab, view, kept: tab.kept || kept },
-      ),
-      open.id,
+    const known = changeTab(desk, open.id, (tab) =>
+      hashOf(tab.view) === hashOf(view) && (tab.kept || !kept)
+        ? tab
+        : { ...tab, view, kept: tab.kept || kept },
     );
+    const shown = behind ? known : activate(known, open.id);
     return instead === undefined || instead === open.id ? shown : closeTabs(shown, [instead]);
   }
   const tab: Tab = { id: newId(), view, kept };
-  const group =
-    (instead === undefined ? undefined : groupWith(desk, instead)) ?? activeGroup(desk) ?? groupsOf(desk)[0];
+  const home = instead === undefined ? undefined : groupWith(desk, instead);
+  if (home !== undefined) {
+    return withGroup(desk, home.id, (found) => ({
+      ...found,
+      tabs: found.tabs.map((other) => (other.id === instead ? tab : other)),
+      current: found.current === instead ? tab.id : found.current,
+    }));
+  }
+  const group = activeGroup(desk) ?? groupsOf(desk)[0];
   if (group === undefined) {
     const id = newId();
     return { root: { id, tabs: [tab], current: tab.id }, active: id };
   }
-  const old = group.tabs.find((other) => (instead === undefined ? !other.kept : other.id === instead));
+  const old = behind ? undefined : group.tabs.find((other) => !other.kept);
   const tabs =
     old === undefined
       ? group.tabs.toSpliced(group.tabs.findIndex((other) => other.id === group.current) + 1, 0, tab)
       : group.tabs.map((other) => (other === old ? tab : other));
-  return { ...withGroup(desk, group.id, (found) => ({ ...found, tabs, current: tab.id })), active: group.id };
+  const current = behind ? group.current : tab.id;
+  return { ...withGroup(desk, group.id, (found) => ({ ...found, tabs, current })), active: group.id };
 }
 
 export interface Placed {

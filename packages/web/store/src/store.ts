@@ -217,7 +217,7 @@ export interface HubStore {
   readAll(sessionIds: readonly string[]): Promise<void>;
   remove(sessionId: string): Promise<void>;
   loadArchived(): Promise<void>;
-  lookup(sessionId: string): Promise<void>;
+  lookup(sessionId: string): Promise<boolean>;
   loadAccounts(): Promise<void>;
   addToken(token: string, input: AddAccountInput): Promise<Account>;
   loginStart(grantId: string, input: AddAccountInput): Promise<LoginView>;
@@ -1210,14 +1210,16 @@ export function createHubStore(options: StoreOptions): HubStore {
     },
     async lookup(sessionId) {
       if (sessions.has(sessionId) || archived.has(sessionId)) {
-        return;
+        return true;
       }
       try {
         place(SessionSummarySchema.parse(await load("sessions.get", { sessionId })));
+        return true;
       } catch (error) {
         if (!(error instanceof HubError) || error.code !== "not_found") {
           throw error;
         }
+        return false;
       }
     },
     async grants() {

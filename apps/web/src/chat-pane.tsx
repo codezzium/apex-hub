@@ -79,6 +79,7 @@ export interface Move {
   readonly kept?: boolean;
   readonly instead?: View;
   readonly focus?: boolean;
+  readonly asked?: number;
 }
 
 const NO_ITEMS: readonly SessionItem[] = [];
@@ -241,13 +242,14 @@ export const ChatPane = memo(function ChatPane({
         return;
       }
       if (name === "clear") {
+        const asked = moves.current;
         store
           .create({ grantId: summaryGrant, cwd: summaryCwd, ...(args === "" ? {} : { title: args }) })
           .then(
             (created) =>
               go(
                 { kind: "session", id: created.id },
-                { kept: true, instead: { kind: "session", id: sessionId }, focus: true },
+                { kept: true, instead: { kind: "session", id: sessionId }, focus: true, asked },
               ),
             refused("create"),
           );
@@ -267,6 +269,7 @@ export const ChatPane = memo(function ChatPane({
       summaryMachine,
       store,
       said,
+      moves,
       go,
       refused,
       commands,

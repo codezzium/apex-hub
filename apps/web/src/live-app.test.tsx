@@ -3597,9 +3597,7 @@ describe("tabs", () => {
     expect(barsOf(app)).toEqual(["*c: b >c~"]);
     await app.click(linkOf(app, "Oturum a"));
     expect(barsOf(app)).toEqual(["*a: b >a~"]);
-    await act(async () => {
-      linkOf(app, "Oturum a")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    });
+    await app.click(linkOf(app, "Oturum a"));
     await app.click(linkOf(app, "Oturum c"));
     expect(barsOf(app)).toEqual(["*c: b a >c~"]);
     await app.click(tabOf(app, "b")?.querySelector(".dtab-a") ?? null);
@@ -3698,6 +3696,27 @@ describe("tabs", () => {
     await act(async () => app.container.querySelector<HTMLElement>(".srow-a")?.focus());
     await pressKey(" ");
     expect(document.activeElement?.className).toBe("srow-a");
+  });
+
+  test("work that ends late does not take over the side the person went to", async () => {
+    const app = await besideEachOther();
+    await act(async () => paneBox(app, 0).focus());
+    await writeIn(paneBox(app, 0), "/clear");
+    await act(async () => {
+      paneBox(app, 0).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    await act(async () => paneBox(app, 1).focus());
+    await app.reply("sessions.create", summary("n"));
+    expect([barsOf(app), document.activeElement === paneBox(app, 1)]).toEqual([["n: >n", "*b: >b"], true]);
+    await app.click(app.container.querySelector(".sgroup-new"));
+    await writeIn(paneBox(app, 1), "yazıyorum");
+    await app.reply("sessions.create", summary("m"));
+    expect([barsOf(app), paneBox(app, 1).value]).toEqual([["n: >n", "*b: >b m"], "yazıyorum"]);
+    await app.click(app.container.querySelector(".sgroup-new"));
+    await app.reply("sessions.create", summary("o"));
+    expect(barsOf(app)).toEqual(["n: >n", "*o: b >o m"]);
   });
 
   test("there is no split where two chats do not fit", async () => {

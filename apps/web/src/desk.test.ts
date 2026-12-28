@@ -66,8 +66,18 @@ describe("opening", () => {
 
   test("one instead of another keeps the place", () => {
     const desk = activate(kept("a", "b", "c"), "");
-    expect(drawn(openIn(desk, s("d"), { kept: true, instead: idOf(desk, "a") }))).toBe("*[d] b c");
+    expect(drawn(openIn(desk, s("d"), { kept: true, instead: idOf(desk, "a") }))).toBe("*d b [c]");
+    expect(drawn(openIn(desk, s("d"), { kept: true, instead: idOf(desk, "c") }))).toBe("*a b [d]");
     expect(drawn(openIn(desk, s("b"), { instead: idOf(desk, "c") }))).toBe("*a [b]");
+  });
+
+  test("one that comes late stays behind what is on screen", () => {
+    const desk = put(openIn(kept("a", "b"), s("look")), "a", "b", "left");
+    expect(drawn(openIn(desk, s("d"), { kept: true, behind: true }))).toBe("*[a] d | b [look]~");
+    const right = activate(desk, idOf(desk, "look"));
+    expect(drawn(openIn(right, s("d"), { kept: true, behind: true }))).toBe("[a] | *b [look]~ d");
+    expect(drawn(openIn(right, s("d"), { kept: true, instead: idOf(desk, "a") }))).toBe("[d] | *b [look]~");
+    expect(openIn(right, s("a"), { behind: true })).toBe(right);
   });
 });
 
