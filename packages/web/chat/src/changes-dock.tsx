@@ -13,15 +13,15 @@ export interface KeptChanges {
   readonly closed: ReadonlySet<string>;
 }
 
-const KEPT_SESSIONS = 20;
+const KEPT_PLACES = 20;
 const NOTHING_KEPT: KeptChanges = { tree: null, closed: new Set() };
 
-function keep(kept: Map<string, KeptChanges>, sessionId: string, some: Partial<KeptChanges>): void {
-  const next = { ...(kept.get(sessionId) ?? NOTHING_KEPT), ...some };
-  kept.delete(sessionId);
-  kept.set(sessionId, next);
+function keep(kept: Map<string, KeptChanges>, place: string, some: Partial<KeptChanges>): void {
+  const next = { ...(kept.get(place) ?? NOTHING_KEPT), ...some };
+  kept.delete(place);
+  kept.set(place, next);
   for (const oldest of kept.keys()) {
-    if (kept.size <= KEPT_SESSIONS) {
+    if (kept.size <= KEPT_PLACES) {
       return;
     }
     kept.delete(oldest);
@@ -34,6 +34,7 @@ export const ChangesDock = memo(function ChangesDock({
   i18n,
   port,
   sessionId,
+  place,
   kept,
   items,
   asking = false,
@@ -43,6 +44,7 @@ export const ChangesDock = memo(function ChangesDock({
   readonly i18n: I18n;
   readonly port: WorktreePort;
   readonly sessionId: string;
+  readonly place: string;
   readonly kept: Map<string, KeptChanges>;
   readonly items: readonly SessionItem[] | null;
   readonly asking?: boolean;
@@ -52,33 +54,39 @@ export const ChangesDock = memo(function ChangesDock({
   const { tree, numbersOf, problem, busy, answered, slow, load, wait } = useTree(
     i18n,
     port,
-    kept.get(sessionId)?.tree,
+    kept.get(place)?.tree,
   );
-  const [closed, setClosed] = useState(kept.get(sessionId)?.closed ?? NOTHING_KEPT.closed);
+  const [closed, setClosed] = useState(kept.get(place)?.closed ?? NOTHING_KEPT.closed);
   const [picked, setPicked] = useState<PickedFile | null>(null);
+  const [pickedIn, setPickedIn] = useState(sessionId);
+  if (pickedIn !== sessionId) {
+    setPickedIn(sessionId);
+    setPicked(null);
+  }
   const box = useRef<HTMLDivElement>(null);
   const follower = useRef<TreeFollower | null>(null);
   useEffect(() => {
     const made = followTree(async () => {
       const next = await load();
       if (next !== null) {
-        keep(kept, sessionId, { tree: next });
+        keep(kept, place, { tree: next });
       }
       return next !== null;
     });
     follower.current = made;
     made.now();
     return made.stop;
-  }, [load, kept, sessionId]);
-  useEffect(() => keep(kept, sessionId, { closed }), [kept, sessionId, closed]);
+  }, [load, kept, place]);
+  useEffect(() => keep(kept, place, { closed }), [kept, place, closed]);
   const work = items === null ? null : (items.findLast(endsWork)?.seq ?? 0);
-  const seen = useRef(work);
+  const seen = useRef({ sessionId, work });
   useEffect(() => {
-    if (seen.current !== null && seen.current !== work) {
+    const last = seen.current;
+    if (last.sessionId === sessionId && last.work !== null && last.work !== work) {
       follower.current?.ask();
     }
-    seen.current = work;
-  }, [work]);
+    seen.current = { sessionId, work };
+  }, [sessionId, work]);
   const refresh = (): void => {
     if (!busy) {
       wait(true);

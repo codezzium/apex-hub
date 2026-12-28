@@ -1,6 +1,6 @@
 import type { ChangedFile, FilePatch, Repo, Workspace } from "@apex-hub/protocol";
 import { type I18n, type Problem, problemText, useLater } from "@apex-hub/web-kit";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { loadIcons } from "./file-icons";
 
 export interface AskedChange {
@@ -56,8 +56,13 @@ export function useTree(i18n: I18n, port: WorktreePort, kept: Workspace | null =
     }));
   }, []);
   const slow = useLater(!answered);
+  const latest = useRef(port);
+  latest.current = port;
   const load = useCallback((): Promise<Workspace | null> => {
     const done = (next: Workspace | null, why: Problem | null): Workspace | null => {
+      if (latest.current !== port) {
+        return null;
+      }
       setList((last) => next ?? last);
       setProblem(why);
       setBusy(false);

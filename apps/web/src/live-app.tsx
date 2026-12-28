@@ -1494,6 +1494,7 @@ export function LiveApp({
   } else if (session !== null) {
     const dockable = roomy && worktree !== null && session.readOnly !== true;
     if (dockable && docked) {
+      const place = `${grantId}\u0000${session.cwd}`;
       dock = (
         <aside
           className="changes-side"
@@ -1502,10 +1503,11 @@ export function LiveApp({
         >
           {chatPanels.page === null ? null : (
             <chatPanels.page.ChangesDock
-              key={currentId}
+              key={place}
               i18n={i18n}
               port={worktree}
               sessionId={session.id}
+              place={place}
               kept={trees}
               items={feed?.loaded === true ? feed.items : null}
               asking={status === "waiting_answer"}

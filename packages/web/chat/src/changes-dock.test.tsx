@@ -75,7 +75,7 @@ interface Desk {
   readonly patches: PromiseWithResolvers<FilePatch>[];
   readonly asked: AskedChange[];
   closed: number;
-  draw(items: readonly SessionItem[] | null, sessionId?: string, asking?: boolean): void;
+  draw(items: readonly SessionItem[] | null, sessionId?: string, asking?: boolean, place?: string): void;
 }
 
 function desk(paint: PaintCode = async () => null): Desk {
@@ -101,7 +101,7 @@ function desk(paint: PaintCode = async () => null): Desk {
     patches,
     asked,
     closed: 0,
-    draw(items, sessionId = "a", asking = false) {
+    draw(items, sessionId = "a", asking = false, place = sessionId) {
       const port = ports.get(sessionId) ?? {
         list: () => next(lists),
         patch: (what: AskedChange) => {
@@ -113,10 +113,11 @@ function desk(paint: PaintCode = async () => null): Desk {
       act(() =>
         root?.render(
           <ChangesDock
-            key={sessionId}
+            key={place}
             i18n={i18n}
             port={port}
             sessionId={sessionId}
+            place={place}
             kept={kept}
             items={items}
             asking={asking}
@@ -406,6 +407,60 @@ describe("the changes beside the chat", () => {
     expect(names()).toEqual(["a.ts"]);
     await settle(lists[2], tree([file("a2.ts")]));
     expect(names()).toEqual(["a2.ts"]);
+  });
+
+  test("another session of the same folder keeps the list as it stands while it is read again", async () => {
+    const { draw, lists } = desk();
+    draw([item(1, "user")], "a", false, "shop");
+    await settle(lists[0], tree([file("src/a.ts"), file("b.ts")], repo("api", [file("x.ts")])));
+    act(() => document.querySelector<HTMLElement>(".changes-folder")?.click());
+    expect(names()).toEqual(["b.ts", "x.ts"]);
+    const [list, last] = [document.querySelector(".changes-files"), document.querySelector(".changes-file")];
+    const before = document.querySelector(".changes-head")?.outerHTML;
+    draw(null, "b", false, "shop");
+    draw([item(7, "result")], "b", false, "shop");
+    expect(lists).toHaveLength(2);
+    await pass(5000);
+    expect([
+      names(),
+      document.querySelector(".changes-files") === list,
+      document.querySelector(".changes-head")?.outerHTML === before,
+      document.querySelector("[aria-busy], .spin"),
+    ]).toEqual([["b.ts", "x.ts"], true, true, null]);
+    await settle(lists[1], tree([file("src/a.ts"), file("b.ts")], repo("api", [file("y.ts")])));
+    expect([names(), document.querySelector(".changes-file") === last]).toEqual([["b.ts", "y.ts"], true]);
+    await pass(60_000);
+    expect(lists).toHaveLength(2);
+    draw([item(7, "result"), item(8, "user")], "b", false, "shop");
+    await pass(500);
+    expect(lists).toHaveLength(3);
+  });
+
+  test("an answer to the session that was left is not taken for the one that is open", async () => {
+    const { draw, lists } = desk();
+    draw([], "a", false, "shop");
+    await settle(lists[0], tree([file("a.ts")]));
+    draw([], "b", false, "shop");
+    draw([], "a", false, "shop");
+    await settle(lists[2], tree([file("now.ts")]));
+    await settle(lists[1], away());
+    expect([names(), document.querySelector("[role=alert]")]).toEqual([["now.ts"], null]);
+  });
+
+  test("an open file gives the chat back when another session of the folder is opened", async () => {
+    const { draw, lists, patches } = desk();
+    draw([], "a", false, "shop");
+    await settle(lists[0], tree([file("a.ts")]));
+    press("a.ts");
+    await settle(patches[0], patchOf("a.ts", "one"));
+    draw([], "b", false, "shop");
+    expect([view(), document.querySelector(".chat")?.hasAttribute("inert"), names()]).toEqual([
+      null,
+      false,
+      ["a.ts"],
+    ]);
+    draw([], "a", false, "shop");
+    expect([view(), document.querySelector("[aria-current]")]).toEqual([null, null]);
   });
 
   test("closing hands the focus to the button that opens it", async () => {

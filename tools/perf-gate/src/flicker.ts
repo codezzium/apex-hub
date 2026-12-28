@@ -851,6 +851,8 @@ const asideGone = `document.querySelector('.changes-side') === null`;
 const closeAside = `if (!(${asideGone})) ${besideChat}`;
 const changedListed = `document.querySelectorAll('.changes-files :is(.changes-file, details)').length === 6`;
 const filesListed = until(changedListed, "the changed files");
+const markListed = `void (window.__listed = document.querySelector('.changes-files .changes-file'))`;
+const sameListed = `window.__listed.isConnected`;
 const asideScenarios = (phone: boolean): readonly Scenario[] =>
   phone
     ? []
@@ -863,9 +865,9 @@ const asideScenarios = (phone: boolean): readonly Scenario[] =>
         },
         {
           name: "aside: another session",
-          setup: [rail("Dev"), row("Try the dev hub"), besideChat, filesListed],
+          setup: [rail("Dev"), row("Try the dev hub"), besideChat, filesListed, markListed],
           act: visit("Long history"),
-          expect: `${changedListed} && ${fits}`,
+          expect: `${sameListed} && ${changedListed} && ${fits}`,
           after: [closeAside],
         },
         {

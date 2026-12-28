@@ -1129,9 +1129,28 @@ describe("live app", () => {
         "true",
         true,
       ]);
+      const row = side()?.querySelector(".changes-file");
       await goBackTo("#/s/b");
+      expect([chatTitle(app), files(), side()?.querySelector(".changes-file") === row]).toEqual([
+        "Oturum b",
+        ["a.ts"],
+        true,
+      ]);
       expect((await answer("b.ts")).args).toEqual({ sessionId: "b" });
-      expect([chatTitle(app), files()]).toEqual(["Oturum b", ["b.ts"]]);
+      expect(files()).toEqual(["b.ts"]);
+      await app.receive({
+        t: "ev",
+        topic: "sidebar",
+        kind: "upsert",
+        data: summary("c", { cwd: "/home/dev/web" }),
+      });
+      await goBackTo("#/s/c");
+      expect([chatTitle(app), files()]).toEqual(["Oturum c", []]);
+      expect((await answer("c.ts")).args).toEqual({ sessionId: "c" });
+      expect(files()).toEqual(["c.ts"]);
+      await goBackTo("#/s/b");
+      expect(files()).toEqual(["b.ts"]);
+      await answer("b.ts");
       act(() => {
         side()
           ?.querySelector(".changes-file")
@@ -1151,7 +1170,7 @@ describe("live app", () => {
       await goBackTo("#/new");
       expect(side()).toBeNull();
       await goBackTo("#/s/a");
-      expect(files()).toEqual(["a.ts"]);
+      expect(files()).toEqual(["b.ts"]);
       await app.click(side()?.querySelector('button[aria-label="Kapat"]') ?? null);
       expect([side(), button()?.getAttribute("aria-expanded"), prefs.changes()]).toEqual([
         null,
