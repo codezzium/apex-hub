@@ -5,6 +5,7 @@ import {
   type OutsideEvent,
   outsideOf,
   type RecordLine,
+  unixPath,
 } from "@apex-hub/core-transcript";
 import {
   isProjectOf,
@@ -224,7 +225,8 @@ export function createPast({ journal, fleet, sessions, now }: PastDeps): Past {
       const spoken = past.records.filter(({ startedIn }) => startedIn !== null);
       const placed = new Set<string>();
       const conversations = spoken.flatMap((record): PastConversation[] => {
-        const { id, project, startedIn, title, asked, bytes, quietMs } = record;
+        const { id, project, title, asked, bytes, quietMs } = record;
+        const startedIn = record.startedIn === null ? null : unixPath(record.startedIn);
         const place = folder === null ? startedIn : past.here;
         if (place === null || !isProjectOf(project, place) || placed.has(id)) {
           return [];

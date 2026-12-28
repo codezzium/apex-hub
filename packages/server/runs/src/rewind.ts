@@ -1,4 +1,4 @@
-import { withoutEscapes } from "@apex-hub/core-transcript";
+import { unixPath, withoutEscapes } from "@apex-hub/core-transcript";
 import { PARAM_CHARS, type Rewind } from "@apex-hub/protocol";
 import { withoutTokens } from "./tokens";
 
@@ -27,8 +27,9 @@ function shownPath(raw: unknown, base: string): string[] {
   if (typeof raw !== "string") {
     return [];
   }
-  const inside = raw.length > base.length && raw.startsWith(base);
-  const path = clean(inside ? raw.slice(base.length) : raw);
+  const whole = unixPath(raw);
+  const inside = whole.length > base.length && whole.startsWith(base);
+  const path = clean(inside ? whole.slice(base.length) : whole);
   return path === "" || path.length > LONGEST_PATH ? [] : [path];
 }
 

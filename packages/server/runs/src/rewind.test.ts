@@ -158,3 +158,11 @@ describe("why claude cannot take back", () => {
     }
   });
 });
+
+test("files of a Windows machine are named from the folder of the session", () => {
+  const answer = rewindOf(
+    { canRewind: true, filesChanged: ["D:\\Oyunlar\\game\\src\\a.ts", "C:\\other\\b.ts"] },
+    "/d/Oyunlar/game",
+  );
+  expect(answer).toMatchObject({ kind: "can", view: { files: ["src/a.ts", "/c/other/b.ts"] } });
+});

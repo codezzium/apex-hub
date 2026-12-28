@@ -38,10 +38,15 @@ const OWNED = `owned() {
   [ -n "$1" ] && [ "$1" != "$$" ] && kill -0 "$1" 2>/dev/null && tr '\\000' ' ' <"/proc/$1/cmdline" 2>/dev/null | grep -q -- "$2"
 }`;
 
-const STATE = `state_of() {
+const BOOT = `boot_of() {
+  cat /proc/sys/kernel/random/boot_id 2>/dev/null || awk '{ print $1, $22 }' "/proc/$(cat "$1/pid" 2>/dev/null)/stat" 2>/dev/null
+}`;
+
+const STATE = `${BOOT}
+state_of() {
   e=$1
   c=$(cat "$e/child" 2>/dev/null)
-  b=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+  b=$(boot_of "$e")
   if [ -s "$e/exit" ]; then s=exited
   elif [ -s "$e/boot" ] && [ "$(cat "$e/boot")" != "$b" ]; then s=lost
   elif [ -n "$c" ] && kill -0 "$c" 2>/dev/null; then s=running
@@ -148,6 +153,7 @@ exit 0`;
 export const STOP_SCRIPT = `${PRELUDE}
 ${RUN}
 ${OWNED}
+${BOOT}
 holds() {
   case $(readlink "/proc/$1/fd/$2" 2>/dev/null) in */"$3"/in) return 0 ;; esac
   return 1
@@ -159,7 +165,7 @@ if [ -s "$d/exit" ]; then echo "exit $(cat "$d/exit")"; exit 0; fi
 [ -s "$d/reason" ] || { printf '%s\\n' "$3" >"$d/reason.tmp" && mv -f -- "$d/reason.tmp" "$d/reason"; }
 c=$(cat "$d/child" 2>/dev/null)
 g=$(cat "$d/pid" 2>/dev/null)
-b=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+b=$(boot_of "$d")
 if [ -s "$d/boot" ] && [ "$(cat "$d/boot")" != "$b" ]; then
   c= g=
 elif ! owned "$g" "$2"; then
@@ -384,7 +390,8 @@ export function wrapperScript(spec: WrapperSpec): string {
     "d=$1",
     "umask 077",
     'echo "$$" >"$d/pid.tmp" && mv -f -- "$d/pid.tmp" "$d/pid"',
-    'cat /proc/sys/kernel/random/boot_id >"$d/boot" 2>/dev/null',
+    BOOT,
+    'boot_of "$d" >"$d/boot"',
     'sleep 2147483647 1<>"$d/in" &',
     'echo "$!" >"$d/keeper"',
     'finish() { echo "$1" >"$d/exit.tmp" && mv -f -- "$d/exit.tmp" "$d/exit"; kill "$(cat "$d/keeper")" 2>/dev/null; }',
@@ -407,8 +414,13 @@ export function wrapperScript(spec: WrapperSpec): string {
     lines.push(...historyLines(spec.history));
     words.push("--resume", HISTORY);
   }
+  const command = words.join(" ");
   lines.push(
-    `${words.join(" ")} <"$d/in" >>"$d/out" 2>>"$d/err" &`,
+    "if command -v cygpath >/dev/null 2>&1; then",
+    `( cat <"$d/in" 2>/dev/null & ) | ${command} >>"$d/out" 2>>"$d/err" &`,
+    "else",
+    `${command} <"$d/in" >>"$d/out" 2>>"$d/err" &`,
+    "fi",
     "c=$!",
     'echo "$c" >"$d/child"',
     guardScript(spec.guard ?? GUARD_TIMES),

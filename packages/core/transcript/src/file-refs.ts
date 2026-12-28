@@ -34,6 +34,13 @@ const NAMES = words(
   "Dockerfile Makefile Procfile Caddyfile Justfile Gemfile Rakefile README LICENSE CHANGELOG",
 );
 
+export function unixPath(path: string): string {
+  const [, drive, rest] = /^([A-Za-z]):[\\/](.*)$/s.exec(path) ?? [];
+  return drive === undefined || rest === undefined
+    ? path
+    : `/${drive.toLowerCase()}/${rest.replaceAll("\\", "/")}`;
+}
+
 function splitLine(value: string): FileRef {
   const match = LINE.exec(value);
   return match === null || match.index === 0
@@ -50,7 +57,7 @@ function isFileName(name: string): boolean {
 }
 
 export function fileRef(text: string): FileRef | null {
-  const value = text.trim();
+  const value = unixPath(text.trim());
   if (value === "" || value.length > LONGEST || value.endsWith("/") || value.includes("://")) {
     return null;
   }
@@ -87,7 +94,7 @@ export function linkRef(href: string): FileRef | null {
   if (value === "" || /^[#?]|^\/\//.test(value) || value.includes("://")) {
     return null;
   }
-  const ref = splitLine(decoded(value));
+  const ref = splitLine(unixPath(decoded(value).replace(/^\/(?=[A-Za-z]:[\\/])/, "")));
   const { path } = ref;
   return SCHEME.test(path) || path.trim() === "" || path.length > LONGEST || UNSEEN.test(path) ? null : ref;
 }
@@ -105,6 +112,6 @@ export function toolFile(name: string, input: unknown): string | null {
   const path: unknown =
     field === undefined || typeof input !== "object" || input === null ? null : Reflect.get(input, field);
   return typeof path === "string" && path !== "" && path.length <= LONGEST && !UNSEEN.test(path)
-    ? path
+    ? unixPath(path)
     : null;
 }

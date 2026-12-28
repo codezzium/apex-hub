@@ -24,6 +24,9 @@ if [ "$s" != denied ]; then
     n=$((n + 1))
     [ "$n" -le ${FOLDER_LIMIT} ] && printf '%s\\0' "$e"
   done
+  if [ "$(pwd)" = / ] && command -v cygpath >/dev/null 2>&1; then
+    for e in $(mount | sed -n 's|^[A-Z]: on /\\([a-z]\\) .*|\\1|p'); do n=$((n + 1)); printf '%s\\0' "$e"; done
+  fi
 fi
 printf '${END}\\0%d\\0' "$n"
 exit 0

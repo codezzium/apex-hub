@@ -46,6 +46,12 @@ describe("folder listing script", () => {
     ]);
   });
 
+  test.skipIf(process.platform !== "win32")("the root of a Windows machine offers its drives", () => {
+    const listing = parseFolders(run(tmpdir(), "/"));
+    expect(listing?.folders).toContain("c");
+    expect(listing?.folders.some((name) => name.includes("."))).toBe(false);
+  });
+
   test("parses folders, sorts them without case and ignores anything after the end", () => {
     const listing = parseFolders(
       [

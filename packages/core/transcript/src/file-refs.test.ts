@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fileRef, linkRef, toolFile } from "./file-refs";
+import { fileRef, linkRef, toolFile, unixPath } from "./file-refs";
 
 const at = (path: string, line: number | null = null) => ({ path, line });
 
@@ -92,4 +92,16 @@ test("a tool names its file in full, and only a tool that works on one", () => {
     null,
     null,
   ]);
+});
+
+test("a path of Windows gets the name the shell on that machine gives it", () => {
+  expect(unixPath("D:\\Oyunlar\\köy game")).toBe("/d/Oyunlar/köy game");
+  expect(unixPath("c:/Users/me")).toBe("/c/Users/me");
+  for (const path of ["/srv/app", "C:", "notes/a:/b", "\\\\server\\share", "a\\b"]) {
+    expect(unixPath(path)).toBe(path);
+  }
+  expect(fileRef("D:\\Oyunlar\\game\\main.ts:12")).toEqual(at("/d/Oyunlar/game/main.ts", 12));
+  expect(linkRef("D:/Oyunlar/alt%20klas%C3%B6r/yeni.md")).toEqual(at("/d/Oyunlar/alt klasör/yeni.md"));
+  expect(linkRef("file:///C:/Users/me/a.md#L3")).toEqual(at("/c/Users/me/a.md", 3));
+  expect(toolFile("Edit", { file_path: "D:\\Oyunlar\\a.ts" })).toBe("/d/Oyunlar/a.ts");
 });

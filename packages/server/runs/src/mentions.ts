@@ -19,7 +19,8 @@ export function fileMatchesOf(body: object): string[] {
       break;
     }
   }
-  return [...paths];
+  const found = [...paths];
+  return found.some((path) => path.includes("/")) ? found : found.map((path) => path.replaceAll("\\", "/"));
 }
 
 export function mentionQuery(text: string): string | null {

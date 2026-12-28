@@ -14,19 +14,20 @@ const NAME_MOST = 200;
 export const PAST_BYTES = 4 * 1024 * 1024;
 export const WHOLE_BYTES = 1024 * 1024 * 1024;
 
-export const PAST_SCRIPT = `where=$1 most=$2 part=$3 here= names='*'
+export const PAST_SCRIPT = `where=$1 most=$2 part=$3 here= names='*' like=-path
 export LC_ALL=C
 leave() { printf '\\n${END}\\n'; exit 0; }
 printf '${LIST_HEAD}\\n'
 if [ -n "$where" ]; then
   case $where in "~") where=$HOME ;; "~/"*) where=$HOME/\${where#"~/"} ;; esac
   here=$(cd -- "$where" 2>/dev/null && pwd -P) || { printf 'missing\\n'; leave; }
-  names=$(printf %s "$here" | sed "s/[$(printf '\\360-\\367')]/--/g" | tr -d '\\200-\\277' | tr -c 'A-Za-z0-9' '-')
+  if real=$(LC_ALL=C.UTF-8 cygpath -w -- "$here" 2>/dev/null); then like=-ipath real=\${real#'\\\\?\\'}; else real=$here; fi
+  names=$(printf %s "$real" | sed "s/[$(printf '\\360-\\367')]/--/g" | tr -d '\\200-\\277' | tr -c 'A-Za-z0-9' '-')
   [ "\${#names}" -le ${NAME_MOST} ] || names=$(printf %.${NAME_MOST}s "$names")-'*'
 fi
 printf 'here %s\\n' "$here"
 cd -- "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" 2>/dev/null || leave
-found=$(find . -mindepth 2 -maxdepth 2 -type f -path "./$names/${NAME}" -exec stat -c '%Y %s %n' -- {} + 2>/dev/null | sort -rn)
+found=$(find . -mindepth 2 -maxdepth 2 -type f "$like" "./$names/${NAME}" -exec stat -c '%Y %s %n' -- {} + 2>/dev/null | sort -rn)
 [ -n "$found" ] || leave
 printf 'now %s\\ncount %s\\n' "$(date +%s)" "$(printf '%s\\n' "$found" | wc -l)"
 found=$(printf '%s\\n' "$found" | head -n "$most")
@@ -47,6 +48,9 @@ leave
 `;
 
 export const WHOLE_RECORD_SCRIPT = `id=$1 most=$2 project=$3 found=
+if command -v cygpath >/dev/null 2>&1; then
+  case $project in -[a-z]-*) drive=\${project#-} drive=\${drive%%-*}; project="[$drive$(printf %s "$drive" | tr a-z A-Z)]--\${project#-?-}" ;; esac
+fi
 for f in "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/$project/"$id".jsonl; do
   [ -f "$f" ] && found=$f
 done
@@ -121,6 +125,9 @@ export function projectOf(folder: string): string {
   return name.length > NAME_MOST ? `${name.slice(0, NAME_MOST)}-*` : name;
 }
 
+const unixProject = (name: string): string =>
+  name.replace(/^([A-Za-z])--/, (_, drive: string) => `-${drive.toLowerCase()}-`);
+
 export const isProjectOf = (project: string, folder: string): boolean => {
   const name = projectOf(folder);
   return name.endsWith("*") ? project.startsWith(name.slice(0, -1)) : project === name;
@@ -184,7 +191,7 @@ export function parsePast(stdout: string): PastRecords | "missing" | null {
     return [
       {
         id,
-        project,
+        project: unixProject(project),
         bytes: Number(bytes),
         quietMs: Math.max(0, now - Number(changed)) * 1000,
         startedIn: startedIn.get(id) ?? null,

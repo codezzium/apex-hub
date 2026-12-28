@@ -94,3 +94,12 @@ describe("what the browser asks for", () => {
     ]);
   });
 });
+
+test("names from Windows get the slashes every other name has", () => {
+  const suggestions = ["src\\", "src\\in.ts", "kod.ts"].map((path) => ({ path }));
+  expect(fileMatchesOf({ suggestions })).toEqual(["src/", "src/in.ts", "kod.ts"]);
+  expect(fileMatchesOf({ suggestions: [{ path: "src/" }, { path: "odd\\name" }] })).toEqual([
+    "src/",
+    "odd\\name",
+  ]);
+});

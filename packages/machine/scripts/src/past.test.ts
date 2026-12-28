@@ -41,13 +41,16 @@ const run = async (command: string): Promise<string> => {
   return stdout;
 };
 
+const writtenAs = (project: string): string =>
+  process.platform === "win32" ? project.replace(/^-([a-z])-/, (_all, drive) => `${drive}--`) : project;
+
 const record = async (
   project: string,
   id: string,
   lines: readonly object[],
   quietFor: number,
 ): Promise<void> => {
-  const path = join(home, ".claude", "projects", project);
+  const path = join(home, ".claude", "projects", writtenAs(project));
   await mkdir(path, { recursive: true });
   const file = join(path, `${id}.jsonl`);
   await writeFile(file, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
@@ -207,6 +210,27 @@ const whole = async (id: string, folder: string): Promise<readonly WholeStep[]> 
   const lines = `a greeting\n${await run(wholeRecordCommand(id, folder))}`.split("\n");
   return lines.flatMap((line) => step(line) ?? []);
 };
+
+describe("a machine with Windows", () => {
+  test("folders and records have the names its shell gives them", () => {
+    const stdout = [
+      "/apex-past",
+      "here /d/Oyunlar/game",
+      "now 100",
+      "count 1",
+      `40 9 ./D--Oyunlar-game/${idOf(1)}.jsonl`,
+      "/folders",
+      `./D--Oyunlar-game/${idOf(1)}.jsonl:"cwd":"d:\\\\Oyunlar\\\\game"`,
+      "/marks",
+      "/end",
+      "",
+    ].join("\n");
+    const past = parsePast(stdout);
+    const [found] = past === null || past === "missing" ? [] : past.records;
+    expect(found).toMatchObject({ project: "-d-Oyunlar-game", startedIn: "d:\\Oyunlar\\game" });
+    expect(isProjectOf(found?.project ?? "", "/d/Oyunlar/game")).toBe(true);
+  });
+});
 
 describe("one whole conversation", () => {
   test("comes with its messages and title, without pictures and signatures", async () => {
