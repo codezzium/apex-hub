@@ -21,7 +21,7 @@
   outline: none;
 }
 
-@media (max-width: 30rem) {
+@container pane (max-width: 30rem) {
   .adm-back {
     padding-inline: 0.5rem;
   }

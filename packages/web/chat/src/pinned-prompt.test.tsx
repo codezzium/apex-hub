@@ -62,11 +62,12 @@ test("the pin waits until it is steady, and a change that hides it for a moment 
     { type: "assistant", key: "answer", seq: 2, text: "tamam" },
   ];
   root = createRoot(place);
-  const draw = () =>
+  const draw = (sessionId = "a") =>
     act(() =>
       root?.render(
         <PinnedPrompt
           i18n={i18n}
+          sessionId={sessionId}
           log={{ current: log }}
           list={{ current: list }}
           rows={rows}
@@ -90,5 +91,11 @@ test("the pin waits until it is steady, and a change that hides it for a moment 
   seen = "ask";
   draw();
   await later(300);
+  expect(pin()).toBeNull();
+  seen = "answer";
+  draw("b");
+  expect(pin()).toBe("yaz");
+  seen = "ask";
+  draw("c");
   expect(pin()).toBeNull();
 });

@@ -71,7 +71,6 @@ import {
 import { type AskedProps, PlanCard, QuestionCard } from "./asked";
 import { ChangeCount, ChangedLines } from "./changed-lines";
 import { fileSize } from "./files";
-import { FormCard } from "./form-card";
 import { KeepLines } from "./keep-line";
 import { LinkedText } from "./linked-text";
 import { MailCard, SentMail } from "./mail-card";
@@ -572,7 +571,8 @@ function RequestCard(props: AskedProps) {
     return <QuestionCard {...props} questions={questions} />;
   }
   if (row.toolName === FORM_TOOL) {
-    return <FormCard {...props} />;
+    const Form = props.actions.formCard;
+    return Form === undefined ? null : <Form {...props} />;
   }
   return row.toolName === PLAN_TOOL ? <PlanCard {...props} /> : <PermissionCard {...props} />;
 }
@@ -751,6 +751,7 @@ export interface RowActions extends NoticeActions, MessageActions {
   readonly stepOutput?: (card: ToolRow, stepId: string) => StepOutput | null;
   readonly onStay?: (key: string, open: boolean) => void;
   readonly onBackground?: ToBackground | undefined;
+  readonly formCard?: ComponentType<AskedProps> | undefined;
 }
 
 export type Asking = "open" | "unknown";

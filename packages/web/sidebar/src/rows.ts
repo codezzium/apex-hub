@@ -43,5 +43,5 @@ export const isWorking = (session: Pick<SidebarSession, "status">): boolean => W
 export const isDone = (session: Pick<SidebarSession, "status" | "unread">): boolean =>
   session.unread && RESTING.has(session.status);
 
-export const tellsDone = (session: SidebarSession, attendedId: string | null): boolean =>
-  isDone(session) && session.settling !== true && session.id !== attendedId;
+export const tellsDone = (session: SidebarSession, attended: ReadonlySet<string>): boolean =>
+  isDone(session) && session.settling !== true && !attended.has(session.id);

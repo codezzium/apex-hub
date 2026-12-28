@@ -42,12 +42,12 @@ export function sidebarStatus(session: SessionSummary): SidebarStatus {
   return session.state === null ? "stopped" : SIDEBAR_STATUS[session.state.status];
 }
 
-export function doneIds(sessions: Iterable<SessionSummary>, here: string | null): string[] {
+export function doneIds(sessions: Iterable<SessionSummary>, here: ReadonlySet<string>): string[] {
   return [...sessions]
     .filter(
       (session) =>
         !session.archived &&
-        session.id !== here &&
+        !here.has(session.id) &&
         session.state !== null &&
         isDone({ status: sidebarStatus(session), unread: isUnread(session.state) }),
     )
@@ -56,7 +56,7 @@ export function doneIds(sessions: Iterable<SessionSummary>, here: string | null)
 
 export function callingBack(
   sessions: Iterable<SessionSummary>,
-  here: string | null,
+  here: ReadonlySet<string>,
   settling: ReadonlySet<string>,
 ): readonly SessionSummary[] {
   const list = [...sessions];

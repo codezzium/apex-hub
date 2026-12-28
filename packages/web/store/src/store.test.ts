@@ -340,15 +340,15 @@ describe("hub store", () => {
       h.flush();
       return [...h.store.getSnapshot().feeds.keys()].sort();
     };
-    h.store.show("a");
+    h.store.show(["a"]);
     for (const other of ["b", "c", "d"]) {
       h.store.open(other);
       expect(kept()).toEqual(["a", other]);
     }
-    h.store.show("d");
+    h.store.show(["d"]);
     h.store.open("e");
     expect(kept()).toEqual(["d", "e"]);
-    h.store.show(null);
+    h.store.show([]);
     h.store.open("f");
     expect(kept()).toEqual(["e", "f"]);
     expect(h.socket().frames("unsub")).toEqual(
@@ -367,7 +367,7 @@ describe("hub store", () => {
       h.flush();
       return [...h.store.getSnapshot().feeds.values()].map((feed) => [feed.sessionId, feed.items.length]);
     };
-    h.store.show("a");
+    h.store.show(["a"]);
     fill("a", 5000);
     h.store.open("b");
     fill("b", 600);
@@ -384,7 +384,7 @@ describe("hub store", () => {
       ["c", 1],
       ["d", 0],
     ]);
-    h.store.show("d");
+    h.store.show(["d"]);
     expect(held()).toEqual([
       ["c", 1],
       ["d", 0],
@@ -447,7 +447,7 @@ describe("hub store", () => {
   };
   const distant = () => {
     const h = Object.assign(harness(), { answered: { count: 0 } });
-    h.store.show("a");
+    h.store.show(["a"]);
     h.socket().receive({
       t: "ev",
       topic: "s:a",
@@ -530,14 +530,14 @@ describe("hub store", () => {
     await reply(h, seqs(501, 650), 501);
     await Promise.all([first, second]);
     expect(past()).toEqual([441, 650]);
-    h.store.show("b");
+    h.store.show(["b"]);
     h.flush();
     expect(feed()?.past).toBeNull();
   });
 
   test("a page that fails is asked for again only after a pause", async () => {
     const h = Object.assign(harness(undefined, undefined, { retryMs: 40 }), { answered: { count: 0 } });
-    h.store.show("a");
+    h.store.show(["a"]);
     h.socket().receive({
       t: "ev",
       topic: "s:a",

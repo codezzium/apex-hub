@@ -1,5 +1,30 @@
 export const LATER_STRINGS = {
   en: {
+    "app.fork.title": "{title} (copy)",
+    "app.fork.running": "Copying the session…",
+    "app.fork.ready": "“{title}” is ready.",
+    "app.steps.top": "First steps",
+    "app.steps.title": "Three steps to the first answer",
+    "app.steps.machine": "Add a machine",
+    "app.steps.machine.about": "Claude works on a Linux machine of yours. The hub reaches it over SSH.",
+    "app.steps.machine.go": "Add machine",
+    "app.steps.machine.done": "{name} is connected.",
+    "app.steps.machine.away":
+      "{name} is added, but the hub cannot reach it now. The Machines page says what to do.",
+    "app.steps.machine.noClaude":
+      "{name} is added, but Claude Code is not ready there yet. The Machines page says what to do.",
+    "app.steps.account": "Add a Claude account",
+    "app.steps.account.later": "Your Claude account, so Claude can answer. It comes after the machine.",
+    "app.steps.account.about":
+      "Claude answers with your account. If you already signed in to Claude on the machine, go on with step 3.",
+    "app.steps.account.go": "Add account",
+    "app.steps.account.done": "{name} is added.",
+    "app.steps.account.refused":
+      "Claude does not accept the token of {name}. Delete the account and add it again.",
+    "app.steps.account.open": "Claude accounts",
+    "app.steps.start": "Start a session",
+    "app.steps.start.later": "Then pick a folder on the machine and write your first message.",
+    "app.steps.start.about": "Pick a folder on the machine and write your first message.",
     "app.cancel": "Cancel",
     "app.undo": "Undo",
     "app.archived.name": "“{title}” is in the archive.",
@@ -129,6 +154,30 @@ export const LATER_STRINGS = {
     "app.new.past": "Bring in a past conversation",
   },
   tr: {
+    "app.fork.title": "{title} (kopya)",
+    "app.fork.running": "Oturum kopyalanıyor…",
+    "app.fork.ready": "“{title}” hazır.",
+    "app.steps.top": "İlk adımlar",
+    "app.steps.title": "İlk cevaba üç adım",
+    "app.steps.machine": "Makine ekle",
+    "app.steps.machine.about": "Claude senin bir Linux makinende çalışır. Hub oraya SSH ile bağlanır.",
+    "app.steps.machine.go": "Makine ekle",
+    "app.steps.machine.done": "{name} bağlı.",
+    "app.steps.machine.away":
+      "{name} eklendi ama hub şu an ona ulaşamıyor. Ne yapacağın Makineler sayfasında yazıyor.",
+    "app.steps.machine.noClaude":
+      "{name} eklendi ama Claude Code orada henüz hazır değil. Ne yapacağın Makineler sayfasında yazıyor.",
+    "app.steps.account": "Claude hesabı ekle",
+    "app.steps.account.later": "Claude cevap verebilsin diye Claude hesabın. Makineden sonra eklenir.",
+    "app.steps.account.about":
+      "Claude senin hesabınla cevap verir. Makinede Claude'a zaten giriş yaptıysan 3. adıma geç.",
+    "app.steps.account.go": "Hesap ekle",
+    "app.steps.account.done": "{name} eklendi.",
+    "app.steps.account.refused": "{name} hesabının jetonunu Claude kabul etmiyor. Hesabı silip yeniden ekle.",
+    "app.steps.account.open": "Claude hesapları",
+    "app.steps.start": "Oturum aç",
+    "app.steps.start.later": "Sonra makinede bir klasör seçip ilk mesajını yazarsın.",
+    "app.steps.start.about": "Makinede bir klasör seç ve ilk mesajını yaz.",
     "app.cancel": "Vazgeç",
     "app.undo": "Geri al",
     "app.archived.name": "“{title}” arşive kaldırıldı.",

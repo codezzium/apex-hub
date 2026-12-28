@@ -1,6 +1,6 @@
 import type { Question, QuestionOption, Row } from "@apex-hub/core-transcript";
 import { ANSWER_LIMITS, type PlanMode } from "@apex-hub/protocol";
-import { Checkbox, type I18n, Radio, RadioGroup, Tip } from "@apex-hub/web-kit";
+import { Checkbox, focusGently, type I18n, Radio, RadioGroup, Tip } from "@apex-hub/web-kit";
 import { Check, Hand, MessageCircleQuestionMark, NotebookPen, NotebookText, Pencil, X } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -52,7 +52,7 @@ export function useHeldFocus(phase: string) {
     shown.current = phase;
     if (held.current) {
       held.current = false;
-      root.current?.querySelector<HTMLElement>("[data-focus]")?.focus({ preventScroll: true });
+      focusGently(root.current?.querySelector<HTMLElement>("[data-focus]"));
     }
   }, [phase]);
   return {

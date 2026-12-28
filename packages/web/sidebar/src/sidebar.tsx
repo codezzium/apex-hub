@@ -45,7 +45,7 @@ import {
   type SidebarStatus,
   tellsDone,
 } from "./rows";
-import type { MenuTarget, MessageFinder, SidebarActions } from "./tools";
+import type { MenuTarget, MessageFinder, RowCarrier, SidebarActions } from "./tools";
 import {
   arrange,
   type GroupKind,
@@ -94,7 +94,7 @@ export interface SidebarProps {
   readonly onPrefetch?: (sessionId: string) => void;
   readonly scope?: string | null;
   readonly currentId: string | null;
-  readonly attendedId?: string | null;
+  readonly attended?: ReadonlySet<string>;
   readonly live: boolean;
   readonly now: number;
   readonly view: ListView;
@@ -109,6 +109,9 @@ export interface SidebarProps {
   readonly searchAsked?: number;
   readonly onAnswer?: (sessionId: string, question: QuickQuestion, choice: string) => void;
   readonly onSelect: (sessionId: string) => void;
+  readonly onKeep?: (sessionId: string) => void;
+  readonly onBeside?: (sessionId: string) => void;
+  readonly carrier?: RowCarrier | null;
   readonly onNew: () => void;
   readonly onNewIn?: (group: SidebarGroup) => void;
   readonly onReadAll?: () => void;
@@ -178,11 +181,12 @@ function useArrival(shown: boolean) {
 function SessionRow({
   session: latest,
   current,
-  attendedId,
+  attended,
   order,
   i18n,
   now,
   onSelect,
+  onKeep,
   onPrefetch,
   onAnswer,
   onTitle,
@@ -191,11 +195,12 @@ function SessionRow({
 }: {
   readonly session: SidebarSession;
   readonly current: boolean;
-  readonly attendedId: string | null;
+  readonly attended: ReadonlySet<string>;
   readonly order: number;
   readonly i18n: I18n;
   readonly now: number;
   readonly onSelect: (id: string) => void;
+  readonly onKeep?: (id: string) => void;
   readonly onPrefetch?: (id: string) => void;
   readonly onAnswer?: (id: string, question: QuickQuestion, choice: string) => void;
   readonly onTitle: ((title: string | null) => void) | null;
@@ -212,7 +217,7 @@ function SessionRow({
   const session = { ...shown.current, title: latest.title };
   const pending = session.status === "waiting";
   const { call, onAnimationEnd } = useCall(session.status);
-  const done = tellsDone(session, attendedId);
+  const done = tellsDone(session, attended);
   const { arrives, onArrived } = useArrival(done);
   const gist = [place, session.gist].filter((part) => part !== "").join(" · ");
   const { ask } = latest;
@@ -259,6 +264,7 @@ function SessionRow({
         aria-current={current ? "page" : undefined}
         inert={onTitle !== null}
         onClick={() => onSelect(session.id)}
+        {...(onKeep === undefined ? {} : { onDoubleClick: () => onKeep(session.id) })}
         onPointerEnter={(event) => {
           if (onPrefetch === undefined || current || event.pointerType !== "mouse") {
             return;
@@ -304,7 +310,7 @@ function SessionRow({
                   className="srow-work"
                   role="img"
                   aria-label={i18n.t("sidebar.working")}
-                  data-unread={(session.unread && session.id !== attendedId) || undefined}
+                  data-unread={(session.unread && !attended.has(session.id)) || undefined}
                 >
                   <Spinner size="sm" />
                 </span>
@@ -353,8 +359,8 @@ function SessionRow({
   );
 }
 
-const attendedOf = ({ attendedId, currentId }: SidebarProps): string | null =>
-  attendedId === undefined ? currentId : attendedId;
+const attendedOf = ({ attended, currentId }: SidebarProps): ReadonlySet<string> =>
+  attended ?? new Set(currentId === null ? [] : [currentId]);
 
 const GROUP_ICONS: Readonly<Record<GroupKind, LucideIcon>> = {
   folder: Folder,
@@ -400,8 +406,8 @@ function Group({
   );
   const left = group.sessions.length - rows.length;
   const waiting = group.sessions.some((s) => s.status === "waiting" && !s.archived);
-  const attendedId = attendedOf(props);
-  const attention = waiting || group.sessions.some((s) => tellsDone(s, attendedId));
+  const attended = attendedOf(props);
+  const attention = waiting || group.sessions.some((s) => tellsDone(s, attended));
   const folder = group.kind === "folder";
   const name = folder ? group.name : i18n.t(`sidebar.group.${group.kind}`);
   const Icon = GROUP_ICONS[group.kind];
@@ -453,7 +459,7 @@ function Group({
                   key={session.id}
                   session={session}
                   current={session.id === currentId}
-                  attendedId={attendedId}
+                  attended={attended}
                   order={first + index}
                   i18n={i18n}
                   now={props.now}
@@ -461,6 +467,7 @@ function Group({
                   band={rowBand(session, view.activeFirst, folder)}
                   onSelect={props.onSelect}
                   onTitle={renaming === session.id ? onTitle : null}
+                  {...(props.onKeep === undefined ? {} : { onKeep: props.onKeep })}
                   {...(props.onPrefetch === undefined ? {} : { onPrefetch: props.onPrefetch })}
                   {...(props.onAnswer === undefined ? {} : { onAnswer: props.onAnswer })}
                 />
@@ -609,15 +616,15 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
       onView({ ...props.view, show: "active", unread: false, working: false, machine: null });
     }
   };
-  const attendedId = attendedOf(props);
-  const unread = sessions.filter((s) => !s.archived && tellsDone(s, attendedId)).length;
+  const attended = attendedOf(props);
+  const unread = sessions.filter((s) => !s.archived && tellsDone(s, attended)).length;
   let count = 0;
   const firsts = groups.map((group) => {
     const start = count;
     count += group.sessions.length;
     return start;
   });
-  const { actions, onOrder } = props;
+  const { actions, onOrder, carrier = null } = props;
   const [menu, setMenu] = useState<{ readonly anchor: DOMRect; readonly target: MenuTarget } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const onTitle = (title: string | null): void => {
@@ -627,13 +634,14 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     }
   };
   const list = useRef<HTMLElement>(null);
-  const latest = useRef({ sessions, groups, view, order, onView, onOrder });
-  latest.current = { sessions, groups, view: props.view, order, onView, onOrder };
+  const latest = useRef({ sessions, groups, view, order, onView, onOrder, carrier });
+  latest.current = { sessions, groups, view: props.view, order, onView, onOrder, carrier };
   useEffect(() => {
     if (tools === null || list.current === null) {
       return undefined;
     }
     return tools.watchGestures(list.current, {
+      carrier: () => latest.current.carrier,
       onMenu: (anchor, spot) => {
         const now = latest.current;
         const session = now.sessions.find(({ id }) => id === spot.id);
@@ -786,6 +794,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           searching={found}
           actions={actions}
           onNewIn={props.onNewIn}
+          onBeside={props.onBeside}
           onRename={setRenaming}
           onClose={() => setMenu(null)}
         />

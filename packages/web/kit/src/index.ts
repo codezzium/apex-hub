@@ -6,6 +6,7 @@ export * from "./cls";
 export * from "./combobox";
 export * from "./copy-line";
 export * from "./dialog";
+export * from "./focus";
 export * from "./folder-name";
 export * from "./i18n";
 export * from "./later";

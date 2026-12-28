@@ -280,6 +280,7 @@ async function start() {
     title: () => container.querySelector(".topbar-title")?.textContent,
     found: () => container.querySelector("[data-found] .bubble")?.textContent,
     notes: () => [...document.body.querySelectorAll(".toast-text")].map((note) => note.textContent),
+    at: () => log()?.scrollTop,
     atEnd: () => {
       const element = log();
       return element !== null && element.scrollTop === lowest(element);
@@ -321,7 +322,7 @@ describe("opening a message that was found", () => {
     expect([app.found(), app.notes()]).toEqual(["mesaj 905", []]);
   });
 
-  test("another page and back shows the newest, not the hit again", async () => {
+  test("another page and back keeps the place, without marking the hit again", async () => {
     const app = await start();
     await app.find(hit("a", 895));
     await app.click(".side-hit");
@@ -331,7 +332,25 @@ describe("opening a message that was found", () => {
     await app.wait();
     await app.go("#/s/a");
     await app.wait();
-    expect([app.found(), app.atEnd(), app.notes()]).toEqual([undefined, true, []]);
+    expect([app.found(), app.atEnd(), app.notes()]).toEqual([undefined, false, []]);
+  });
+
+  test("a chat is where it was left, but shows its end when an answer came in the meantime", async () => {
+    const app = await start();
+    await app.go("#/s/a");
+    await app.wait();
+    expect(app.atEnd()).toBe(true);
+    await app.scroll(120);
+    const at = app.at();
+    await app.go("#/s/c");
+    await app.wait();
+    await app.go("#/s/a");
+    expect([app.at(), app.atEnd()]).toEqual([at, false]);
+    await app.go("#/s/c");
+    await app.receive({ t: "ev", topic: "s:a", kind: "events", data: { items: said(911, 911) } });
+    await app.go("#/s/a");
+    await app.wait();
+    expect(app.atEnd()).toBe(true);
   });
 
   test("who went on before it came is left alone, and finds that session at its end later", async () => {

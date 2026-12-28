@@ -48,7 +48,7 @@
   color: var(--muted-foreground);
 }
 
-@media (max-width: 46rem) {
+@container pane (max-width: 46rem) {
   .out-card {
     grid-template-columns: auto minmax(0, 1fr) auto;
     width: calc(100% - 1rem);

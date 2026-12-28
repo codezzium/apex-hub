@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { classifyLine } from "@apex-hub/core-transcript";
@@ -38,6 +38,7 @@ import {
   ACCOUNTS_PAGE,
   ADMIN_PAGE,
   CHAT_PANELS,
+  DESK_TOOLS,
   LATER_PAGES,
   loadSignIn,
   loadWords,
@@ -84,6 +85,7 @@ await Promise.all([
   ACCOUNTS_PAGE.load(i18n),
   ADMIN_PAGE.load(i18n),
   CHAT_PANELS.load(i18n),
+  DESK_TOOLS.load(i18n),
   LATER_PAGES.load(i18n),
   SIDE_TOOLS.load(i18n),
   SPACES_PAGE.load(i18n),
@@ -245,6 +247,7 @@ async function start(signed?: Signed, prefs?: LayoutPrefs, kept: Kept = {}): Pro
   net.last.receive(welcome());
   const container = document.createElement("div");
   document.body.append(container);
+  const { admin } = kept;
   root = createRoot(container);
   await act(async () =>
     root?.render(
@@ -258,7 +261,7 @@ async function start(signed?: Signed, prefs?: LayoutPrefs, kept: Kept = {}): Pro
         {...(kept.spaces === true ? { spaces: spacesSource(sync, () => "space-op") } : {})}
         {...(kept.settings === true ? { settings: settingsSource(sync, () => "settings-op") } : {})}
         {...(kept.appearance === undefined ? {} : { appearance: kept.appearance })}
-        {...(kept.admin === undefined ? {} : { admin: kept.admin })}
+        {...(admin === undefined ? {} : { admin: () => admin })}
         {...(kept.asks === true ? { asks: claudeAsks(sync, () => "ask-op") } : {})}
       />,
     ),
@@ -3495,5 +3498,267 @@ describe("live app", () => {
     } finally {
       Reflect.deleteProperty(document, "startViewTransition");
     }
+  });
+});
+
+const barsOf = (app: App) =>
+  [...app.container.querySelectorAll<HTMLElement>("[data-pane]")].map((pane) => {
+    const tabs = [...pane.querySelectorAll<HTMLElement>(".dtab")].map((tab) => {
+      const name = tab.querySelector(".dtab-t")?.textContent?.replace("Oturum ", "");
+      return `${tab.dataset.current === undefined ? "" : ">"}${name}${tab.dataset.look === undefined ? "" : "~"}`;
+    });
+    const shown = pane.querySelector(".topbar-title")?.textContent?.replace("Oturum ", "");
+    return `${pane.dataset.active === undefined ? "" : "*"}${shown}: ${tabs.join(" ")}`.trim();
+  });
+
+const tabOf = (app: App, name: string) =>
+  [...app.container.querySelectorAll(".dtab")].find(
+    (tab) => tab.querySelector(".dtab-t")?.textContent === `Oturum ${name}`,
+  );
+
+const paneBox = (app: App, at: number): HTMLTextAreaElement => {
+  const box = app.container.querySelectorAll("[data-pane]")[at]?.querySelector(".composer textarea");
+  if (!(box instanceof HTMLTextAreaElement)) {
+    throw new Error(`no message box in pane ${at}`);
+  }
+  return box;
+};
+
+const writeIn = (box: HTMLTextAreaElement, text: string): Promise<void> =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+const pressKey = (key: string, from: Element = document.activeElement ?? document.body): Promise<void> =>
+  act(async () => {
+    from.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+
+const menuPick = async (app: App, target: Element | null | undefined, label: string): Promise<void> => {
+  await act(async () => {
+    target?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }),
+    );
+  });
+  const entry = [...document.body.querySelectorAll('[role="menuitem"]')].find(
+    ({ textContent }) => textContent === label,
+  );
+  await app.click(entry ?? null);
+};
+
+async function openThree(prefs = memoryPrefs(), more: Kept = {}): Promise<App> {
+  const app = await start(undefined, prefs, { drafts: memoryDrafts(), asks: true, ...more });
+  const data = ["a", "b", "c"].map((id) => summary(id));
+  await app.receive({ t: "ev", topic: "sidebar", kind: "list", data });
+  return app;
+}
+
+async function besideEachOther(prefs?: LayoutPrefs): Promise<App> {
+  const app = await openThree(prefs);
+  await app.click(linkOf(app, "Oturum a"));
+  await writeIn(paneBox(app, 0), "yarım");
+  await menuPick(app, linkOf(app, "Oturum b"), "Yanda aç");
+  await arrive(app, "a");
+  await arrive(app, "b");
+  return app;
+}
+
+const goBackHash = (hash: string): Promise<void> =>
+  act(async () => {
+    history.replaceState(null, "", hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+
+describe("tabs", () => {
+  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  const widen = (px: number) =>
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => px });
+
+  beforeEach(() => {
+    widen(1600);
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+    if (width !== undefined) {
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", width);
+    }
+  });
+
+  test("one chat has no bar; a chat that was written in keeps its tab, one that was only looked at gives way", async () => {
+    const app = await openThree();
+    await app.click(linkOf(app, "Oturum a"));
+    await app.click(linkOf(app, "Oturum b"));
+    expect(barsOf(app)).toEqual(["*b:"]);
+    expect(document.activeElement === paneBox(app, 0)).toBe(true);
+    await writeIn(paneBox(app, 0), "merhaba");
+    await app.click(linkOf(app, "Oturum c"));
+    expect(barsOf(app)).toEqual(["*c: b >c~"]);
+    await app.click(linkOf(app, "Oturum a"));
+    expect(barsOf(app)).toEqual(["*a: b >a~"]);
+    await act(async () => {
+      linkOf(app, "Oturum a")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    await app.click(linkOf(app, "Oturum c"));
+    expect(barsOf(app)).toEqual(["*c: b a >c~"]);
+    await app.click(tabOf(app, "b")?.querySelector(".dtab-a") ?? null);
+    expect([barsOf(app), paneBox(app, 0).value, location.hash]).toEqual([
+      ["*b: >b a c~"],
+      "merhaba",
+      "#/s/b",
+    ]);
+    await pressKey("Escape");
+    expect(barsOf(app)).toEqual(["*a: >a c~"]);
+    await app.click(tabOf(app, "c")?.querySelector(".dtab-x") ?? null);
+    expect(barsOf(app)).toEqual(["*a:"]);
+    await pressKey("Escape");
+    expect([barsOf(app), location.hash]).toEqual([[], ""]);
+  });
+
+  test("a page is a tab beside the chats, and a session in it is one step back", async () => {
+    const app = await openThree();
+    await app.click(linkOf(app, "Oturum a"));
+    await writeIn(paneBox(app, 0), "yarım");
+    await app.click(app.container.querySelector(".side-link"));
+    expect(barsOf(app)).toEqual(["*Hesaplar: a >Claude hesapları~"]);
+    await app.click(tabOf(app, "a")?.querySelector(".dtab-a") ?? null);
+    expect([barsOf(app), paneBox(app, 0).value]).toEqual([["*a: >a Claude hesapları~"], "yarım"]);
+  });
+
+  test("two chats beside each other are both live, both read, and each has its own message box", async () => {
+    const app = await besideEachOther();
+    expect(barsOf(app)).toEqual(["a: >a", "*b: >b"]);
+    expect(document.activeElement === paneBox(app, 1)).toBe(true);
+    await writeIn(paneBox(app, 1), "sağdaki");
+    expect([paneBox(app, 0).value, paneBox(app, 1).value]).toEqual(["yarım", "sağdaki"]);
+    for (const id of ["a", "b"]) {
+      await app.receive({
+        t: "ev",
+        topic: `s:${id}`,
+        kind: "events",
+        data: { items: [userItem(1, `selam ${id}`)] },
+      });
+      const over = { contentSeq: 1, readSeq: 0 };
+      await app.receive({
+        t: "ev",
+        topic: "sidebar",
+        kind: "upsert",
+        data: summary(id, { state: state(id, over) }),
+      });
+    }
+    await act(async () => Bun.sleep(5));
+    expect(askedFor(app, "sessions.read")).toEqual([
+      { sessionId: "a", seq: 1 },
+      { sessionId: "b", seq: 1 },
+    ]);
+    await act(async () => paneBox(app, 0).focus());
+    expect([barsOf(app), location.hash]).toEqual([["*a: >a", "b: >b"], "#/s/a"]);
+    await app.click(linkOf(app, "Oturum c"));
+    expect(barsOf(app)).toEqual(["*c: a >c~", "b: >b"]);
+    await app.click(linkOf(app, "Oturum b"));
+    expect(barsOf(app)).toEqual(["c: a >c~", "*b: >b"]);
+  });
+
+  test("what comes in one chat leaves the focus in the other, and letters are never lost", async () => {
+    const app = await besideEachOther();
+    const question = {
+      question: "Hangi renk?",
+      header: "Renk",
+      multiSelect: false,
+      options: [{ label: "Mavi", description: "" }],
+    };
+    const request = {
+      subtype: "can_use_tool",
+      tool_name: "AskUserQuestion",
+      input: { questions: [question] },
+    };
+    const asked: SessionItem = {
+      ...userItem(1, ""),
+      runId: "r1",
+      stream: "out",
+      kind: "control_request",
+      payload: JSON.stringify({ type: "control_request", request_id: "r1", request }),
+    };
+    const pending = [{ requestId: "r1", subtype: "can_use_tool", toolName: "AskUserQuestion", input: null }];
+    const waits = state("a", { status: "waiting_answer", pending });
+    await app.receive({ t: "ev", topic: "s:a", kind: "events", data: { items: [asked] } });
+    await app.receive({ t: "ev", topic: "s:a", kind: "state", data: waits });
+    await app.click(app.container.querySelector(".ask-opt"));
+    const send = app.container.querySelector<HTMLElement>(".perm-actions .btn-primary");
+    await act(async () => send?.focus());
+    await app.click(send);
+    await act(async () => paneBox(app, 1).focus());
+    await app.reply("sessions.answer", null);
+    await app.receive({ t: "ev", topic: "s:a", kind: "state", data: state("a", { status: "busy" }) });
+    expect(document.activeElement === paneBox(app, 1)).toBe(true);
+    await act(async () => app.container.querySelector<HTMLElement>(".srow-a")?.focus());
+    await pressKey("ş");
+    expect(document.activeElement === paneBox(app, 1)).toBe(true);
+    await act(async () => app.container.querySelector<HTMLElement>(".srow-a")?.focus());
+    await pressKey(" ");
+    expect(document.activeElement?.className).toBe("srow-a");
+  });
+
+  test("there is no split where two chats do not fit", async () => {
+    widen(500);
+    const app = await openThree();
+    await app.click(linkOf(app, "Oturum a"));
+    await writeIn(paneBox(app, 0), "yarım");
+    await menuPick(app, linkOf(app, "Oturum b"), "Yanda aç");
+    expect([barsOf(app), toasts()]).toEqual([["*a:"], ["Bölmek için burada yer yok."]]);
+  });
+
+  test("the desk is there again after a reload, without the sessions that are gone", async () => {
+    const prefs = memoryPrefs();
+    const before = await besideEachOther(prefs);
+    await before.click(linkOf(before, "Oturum c"));
+    expect(barsOf(before)).toEqual(["a: >a", "*c: b >c~"]);
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    const app = await start(undefined, prefs, { drafts: memoryDrafts() });
+    expect(barsOf(app)).toHaveLength(2);
+    await app.receive({ t: "ev", topic: "sidebar", kind: "list", data: [summary("a"), summary("c")] });
+    expect(barsOf(app)).toEqual(["a: >a", "*c: b >c~"]);
+    await app.fail("sessions.get", "not_found");
+    expect(barsOf(app)).toEqual(["a: >a", "*c: >c~"]);
+  });
+
+  test("a phone keeps one chat and no bar", async () => {
+    widthOf(PHONE);
+    try {
+      const app = await openThree();
+      await app.click(linkOf(app, "Oturum a"));
+      await writeIn(paneBox(app, 0), "yarım");
+      await app.click(app.container.querySelector(".topbar button"));
+      await app.click(linkOf(app, "Oturum b"));
+      expect(barsOf(app)).toEqual(["*b:"]);
+      await pressKey("Escape");
+      expect(barsOf(app)).toEqual([]);
+    } finally {
+      widthOf();
+    }
+  });
+
+  test("each space has its own desk", async () => {
+    const app = await start(undefined, memoryPrefs(), { spaces: true, drafts: memoryDrafts() });
+    const space = { role: "owner", status: "active", invitedBy: null } as const;
+    await app.reply("spaces.list", [
+      { id: "sp1", kind: "personal", name: "Ayşe", members: 1, ...space },
+      { id: "acme", kind: "team", name: "Acme", members: 2, ...space },
+    ]);
+    const data = [summary("a"), summary("b"), summary("t", { spaceId: "acme" })];
+    await app.receive({ t: "ev", topic: "sidebar", kind: "list", data });
+    await app.click(linkOf(app, "Oturum a"));
+    await writeIn(paneBox(app, 0), "yarım");
+    await app.click(linkOf(app, "Oturum b"));
+    await app.click(app.container.querySelector('[aria-label="Acme"]'));
+    expect(barsOf(app)).toEqual([]);
+    await app.click(linkOf(app, "Oturum t"));
+    await app.click(app.container.querySelector('[aria-label="Ayşe (kişisel)"]'));
+    expect(barsOf(app)).toEqual(["*b: a >b~"]);
+    await goBackHash("#/s/t");
+    expect(barsOf(app)).toEqual(["*t:"]);
+    expect(rowTitles(app.container)).toEqual(["Oturum t"]);
   });
 });

@@ -11,6 +11,7 @@ import { CONTEXT_STRINGS } from "./context-strings";
 import { type DraftPort, memoryDrafts } from "./drafts";
 import { renderMarkdown } from "./markdown";
 import type { ForkFrom } from "./message-menu";
+import { ModePanel } from "./mode-panel";
 import { type ChatModel, modelName } from "./options";
 import type { HubSlashCommand, SlashCommandInfo } from "./slash-menu";
 import { CHAT_STRINGS } from "./strings";
@@ -150,6 +151,7 @@ const itemNamed = (name: string): HTMLButtonElement | undefined =>
 function view(props: Partial<Parameters<typeof ChatView>[0]> = {}) {
   return (
     <ChatView
+      modePanel={ModePanel}
       i18n={i18n}
       session={session()}
       items={[]}

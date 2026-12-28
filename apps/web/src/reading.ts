@@ -1,6 +1,6 @@
 import type { SessionSummary } from "@apex-hub/protocol";
 import type { I18n } from "@apex-hub/web-kit";
-import type { HubSnapshot, HubStore } from "@apex-hub/web-store";
+import type { Feed, HubSnapshot, HubStore } from "@apex-hub/web-store";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { callingBack, doneIds, keepIds } from "./view-model";
 
@@ -15,10 +15,11 @@ function watchTab(changed: () => void): () => void {
 
 const tabInFront = (): boolean => document.visibilityState === "visible";
 
+export const useInFront = (): boolean => useSyncExternalStore(watchTab, tabInFront);
+
 export interface Reading {
   readonly calls: readonly SessionSummary[];
   readonly settling: ReadonlySet<string>;
-  readonly onFollow: (atBottom: boolean) => void;
 }
 
 function useSettling(done: ReadonlySet<string>, loaded: boolean): ReadonlySet<string> {
@@ -48,25 +49,21 @@ function useSettling(done: ReadonlySet<string>, loaded: boolean): ReadonlySet<st
   return last.current;
 }
 
-export function useReading(
+export function useSeen(
   store: HubStore,
-  hub: HubSnapshot,
-  currentId: string | null,
-  covered: boolean,
-): Reading {
-  const inFront = useSyncExternalStore(watchTab, tabInFront);
+  sessionId: string,
+  summary: SessionSummary | undefined,
+  feed: Feed | undefined,
+  here: boolean,
+): (atBottom: boolean) => void {
   const [atBottom, onFollow] = useState(true);
   const visit = useRef<{ readonly id: string; readonly content: number } | null>(null);
-  const feed = currentId === null ? undefined : hub.feeds.get(currentId);
-  const summary =
-    currentId === null ? undefined : (hub.sessions.get(currentId) ?? hub.archived.get(currentId));
-  const here = inFront && !covered ? currentId : null;
-  const reading = here !== null && atBottom && feed?.loaded === true ? here : null;
+  const reading = here && atBottom && feed?.loaded === true ? sessionId : null;
   useEffect(() => {
-    if (visit.current !== null && visit.current.id !== currentId) {
+    if (visit.current !== null && visit.current.id !== sessionId) {
       visit.current = null;
     }
-  }, [currentId]);
+  }, [sessionId]);
   useEffect(() => {
     if (reading === null || summary?.state == null || feed === undefined) {
       return;
@@ -79,6 +76,10 @@ export function useReading(
       visit.current = { id: reading, content };
     }
   }, [store, reading, summary, feed]);
+  return onFollow;
+}
+
+export function useReading(hub: HubSnapshot, here: ReadonlySet<string>): Reading {
   const last = useRef(NOBODY);
   const done = useMemo(() => {
     last.current = keepIds(last.current, doneIds(hub.sessions.values(), here));
@@ -89,7 +90,7 @@ export function useReading(
     () => callingBack(hub.sessions.values(), here, settling),
     [hub.sessions, here, settling],
   );
-  return { calls, settling, onFollow };
+  return { calls, settling };
 }
 
 export function tabTitle(i18n: I18n, calls: number, session: string | null): string {

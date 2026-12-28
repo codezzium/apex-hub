@@ -17,6 +17,7 @@ import {
   type UploadEvents,
   type UploadInput,
 } from "./files";
+import { ModePanel } from "./mode-panel";
 import { noticeLabel } from "./rows";
 import { CHAT_STRINGS } from "./strings";
 
@@ -177,6 +178,7 @@ const session = (overrides: Partial<ChatSession> = {}): ChatSession => ({
 
 const view = (props: Partial<ChatViewProps>) => (
   <ChatView
+    modePanel={ModePanel}
     i18n={i18n}
     session={session()}
     items={[]}

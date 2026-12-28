@@ -16,9 +16,16 @@ export interface Drop extends Spot {
   readonly ids: readonly string[];
 }
 
+export interface RowCarrier {
+  over(sessionId: string, x: number, y: number): boolean;
+  drop(): void;
+  leave(): void;
+}
+
 export interface Gestures {
   readonly onMenu: (anchor: DOMRect, spot: Spot) => void;
   readonly onDrop: (drop: Drop) => void;
+  readonly carrier?: () => RowCarrier | null;
 }
 
 interface Drag {
@@ -27,6 +34,7 @@ interface Drag {
   readonly x: number;
   readonly y: number;
   active: boolean;
+  away: RowCarrier | null;
   target: { readonly element: HTMLElement; readonly before: boolean } | null;
 }
 
@@ -73,6 +81,7 @@ export function watchGestures(list: HTMLElement, gestures: Gestures): () => void
   };
   const end = (): void => {
     drag?.element.removeAttribute("data-dragged");
+    drag?.away?.leave();
     mark.remove();
     drag = null;
     scrolling = 0;
@@ -98,6 +107,10 @@ export function watchGestures(list: HTMLElement, gestures: Gestures): () => void
     mark.style.width = `${width}px`;
     mark.style.top = `${(next === undefined ? bottom : top) - 1}px`;
     document.body.append(mark);
+  };
+  const carried = ({ spot }: Drag, x: number, y: number): RowCarrier | null => {
+    const carrier = spot.kind === "row" ? (gestures.carrier?.() ?? null) : null;
+    return carrier?.over(spot.id, x, y) === true ? carrier : null;
   };
   const scroll = (): void => {
     if (drag?.active === true && scrolling !== 0) {
@@ -152,7 +165,7 @@ export function watchGestures(list: HTMLElement, gestures: Gestures): () => void
       }
       const { clientX: x, clientY: y } = event;
       if (event.pointerType === "mouse") {
-        drag = { ...found, x, y, active: false, target: null };
+        drag = { ...found, x, y, active: false, away: null, target: null };
         return;
       }
       const timer = setTimeout(() => {
@@ -187,6 +200,15 @@ export function watchGestures(list: HTMLElement, gestures: Gestures): () => void
       }
       event.preventDefault();
       pointer = y;
+      const before = drag.away;
+      drag.away = carried(drag, x, y);
+      if (drag.away !== null) {
+        drag.target = null;
+        scrolling = 0;
+        mark.remove();
+        return;
+      }
+      before?.leave();
       const { top, bottom } = list.getBoundingClientRect();
       const still = scrolling === 0;
       scrolling = y < top + EDGE_PX ? -1 : y > bottom - EDGE_PX ? 1 : 0;
@@ -204,6 +226,7 @@ export function watchGestures(list: HTMLElement, gestures: Gestures): () => void
       if (drag?.active === true) {
         swallow = true;
         const done = drag;
+        done.away?.drop();
         end();
         drop(done);
       }

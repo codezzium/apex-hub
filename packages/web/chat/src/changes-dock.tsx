@@ -94,7 +94,10 @@ export const ChangesDock = memo(function ChangesDock({
     }
   };
   const close = (): void => {
-    document.querySelector<HTMLElement>(".topbar-changes")?.focus();
+    (
+      document.querySelector<HTMLElement>("[data-active] .topbar-changes") ??
+      document.querySelector<HTMLElement>(".topbar-changes")
+    )?.focus();
     onClose();
   };
   const onFold = useCallback((repo: string) => setClosed((last) => folded(last, repo)), []);

@@ -8,7 +8,7 @@ export * from "./markdown";
 export type { McpPort } from "./mcp-dialog";
 export type { MentionPort } from "./mentions";
 export type { ForkFrom } from "./message-menu";
-export * from "./mode-panel";
+export * from "./mode-pill";
 export type { Fix } from "./notices";
 export * from "./options";
 export type { RewindPort } from "./rewind-dialog";

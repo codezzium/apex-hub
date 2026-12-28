@@ -34,6 +34,7 @@ import {
 } from "./status";
 import { useRepeat } from "./use-repeat";
 
+export { adminApi } from "./api";
 export { ADMIN_STRINGS } from "./strings";
 
 const WORKING_MS = 2000;

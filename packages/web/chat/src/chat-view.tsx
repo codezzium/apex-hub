@@ -16,6 +16,7 @@ import {
 import { type ContextUsage, FILE_LIMITS, type FileMode, type UploadedFile } from "@apex-hub/protocol";
 import {
   CopyLine,
+  focusGently,
   folderName,
   type I18n,
   Menu,
@@ -85,6 +86,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import type { AskedProps } from "./asked";
 import type { ContextPanelProps } from "./context-panel";
 import { type DraftPort, memoryDrafts, restoreDraft, sameDraft } from "./drafts";
 import { type FileActions, FileClicks, type FileMenuProps } from "./file-links";
@@ -106,7 +108,7 @@ import { markWords, wordsIn } from "./found-words";
 import { CopyLabelsContext } from "./markdown";
 import { closeMentions, MentionMenu, type MentionPort, mentionAt, putMention, useMentions } from "./mentions";
 import type { ForkFrom } from "./message-menu";
-import { ModePill, useWanted } from "./mode-panel";
+import { type ModePanelProps, ModePill, useWanted } from "./mode-pill";
 import {
   coversStanding,
   droppedOutOfReach,
@@ -269,6 +271,7 @@ export interface ChatViewProps {
   readonly newer?: OlderState;
   readonly place?: number;
   readonly target?: ChatTarget;
+  readonly places?: ChatPlaces;
   readonly onLoadNewer?: () => void;
   readonly onLeavePast?: () => void;
   readonly onLoadOlder: () => void;
@@ -300,6 +303,8 @@ export interface ChatViewProps {
   readonly sendKey?: SendKey;
   readonly ideas?: boolean;
   readonly contextPanel?: ComponentType<ContextPanelProps>;
+  readonly formCard?: ComponentType<AskedProps>;
+  readonly modePanel?: ComponentType<ModePanelProps>;
   readonly accountsLoaded?: boolean;
   readonly onSettings?: () => void;
   readonly onFix?: (fix: Fix) => void;
@@ -349,11 +354,15 @@ function StatusLabel({
   const closed = session.status !== "message_waiting" && isMachineClosed(session.problem ?? null);
   const status = away || closed ? "offline" : session.status;
   const work = status === "background" ? backgroundLabel(i18n, session.tasks) : "";
+  const first = useRef<string | null>(status);
+  if (first.current !== status) {
+    first.current = null;
+  }
   return (
     <Tip label={session.tasks.map((task) => task.description).join("\n")}>
       <span className="state" data-status={status}>
         <span className="sdot" />
-        <span className="state-text" key={status}>
+        <span className="state-text" key={status} data-still={first.current !== null || undefined}>
           {i18n.t(away ? "chat.status.away" : `chat.status.${status}`)}
         </span>
         {work === "" ? null : <span className="state-work">· {work}</span>}
@@ -810,10 +819,14 @@ function OptionMenus({
   i18n,
   session,
   fileDefault,
+  modePanel,
   onOptions,
   onAccount,
   onFix,
-}: Pick<ChatViewProps, "i18n" | "session" | "fileDefault" | "onOptions" | "onAccount" | "onFix">) {
+}: Pick<
+  ChatViewProps,
+  "i18n" | "session" | "fileDefault" | "modePanel" | "onOptions" | "onAccount" | "onFix"
+>) {
   const listed = session.models.filter((model) => model.value !== "default");
   const current = currentModel(session);
   const models = listed.length === 0 && current !== null ? [current] : listed;
@@ -863,7 +876,13 @@ function OptionMenus({
         />
       )}
       <span className="pill-end">
-        <ModePill i18n={i18n} session={session} fileDefault={fileDefault} onOptions={onOptions} />
+        <ModePill
+          i18n={i18n}
+          session={session}
+          fileDefault={fileDefault}
+          onOptions={onOptions}
+          Panel={modePanel}
+        />
       </span>
     </>
   );
@@ -1048,6 +1067,7 @@ const Composer = memo(function Composer({
   sendKey = "ctrlEnter",
   idea,
   contextPanel,
+  modePanel,
   slashCommands,
   mentions,
   onServers,
@@ -1075,6 +1095,7 @@ const Composer = memo(function Composer({
   | "onFix"
   | "onUntold"
   | "contextPanel"
+  | "modePanel"
 > & { readonly idea: string | null; readonly saidBefore: () => readonly string[] }) {
   const sessionId = session.id;
   const store = composerDrafts;
@@ -1538,6 +1559,7 @@ const Composer = memo(function Composer({
             onAccount={onAccount}
             {...(onFix === undefined ? {} : { onFix })}
             {...(fileDefault === undefined ? {} : { fileDefault })}
+            {...(modePanel === undefined ? {} : { modePanel })}
           />
           {busy ? (
             <Tip label={i18n.t("chat.interrupt")}>
@@ -1783,6 +1805,18 @@ interface Anchor {
   readonly offset: number;
 }
 
+export interface ChatPlace {
+  readonly opened: Map<string, boolean>;
+  readonly sizes: Sizes;
+  readonly anchor: Anchor | null;
+  readonly seq: number;
+  readonly target: ChatTarget | null;
+}
+
+export type ChatPlaces = Map<string, ChatPlace>;
+
+const PLACES_KEPT = 40;
+
 interface PendingOlder {
   readonly sessionId: string;
   readonly height: number;
@@ -1861,7 +1895,7 @@ function showFound(element: HTMLElement): void {
   element.getBoundingClientRect();
   element.dataset.found = "";
   if (!(document.activeElement instanceof HTMLTextAreaElement)) {
-    element.querySelector("summary")?.focus({ preventScroll: true });
+    focusGently(element.querySelector("summary"));
   }
 }
 
@@ -2045,7 +2079,7 @@ function RetrySign({ i18n, retry }: { readonly i18n: I18n; readonly retry: ApiRe
 }
 
 export function ChatView(props: ChatViewProps) {
-  const { i18n, session, loaded, older, onLoadOlder, onLoadNewer, onLeavePast } = props;
+  const { i18n, session, loaded, older, places, onLoadOlder, onLoadNewer, onLeavePast } = props;
   const newer = props.newer ?? "none";
   const inPast = newer !== "none";
   const place = props.place === undefined || props.place === 0 ? session.id : `${session.id}@${props.place}`;
@@ -2097,24 +2131,35 @@ export function ChatView(props: ChatViewProps) {
   const lastFirst = useRef<string | null>(null);
   const observed = useRef(false);
   const scroll = useRef({ top: 0, viewport: 0, seen: 0 });
-  const sizes = useRef<Sizes>(freshSizes(place));
+  const sizes = useRef<Sizes>(places?.get(place)?.sizes ?? freshSizes(place));
   const anchor = useRef<Anchor | null>(null);
   const opened = useRef<{ sessionId: string; keys: Map<string, boolean> }>({
     sessionId: place,
-    keys: new Map(),
+    keys: places?.get(place)?.opened ?? new Map(),
   });
   const firstShown = useRef<{ sessionId: string; at: Map<string, number> } | null>(null);
-  const committed = useRef<{ sessionId: string; heads: readonly Head[]; window: RowWindow | null }>({
+  const committed = useRef<{
+    sessionId: string;
+    heads: readonly Head[];
+    window: RowWindow | null;
+    seq: number;
+    opened: Map<string, boolean>;
+    sizes: Sizes;
+  }>({
     sessionId: place,
     heads: [],
     window: null,
+    seq: 0,
+    opened: opened.current.keys,
+    sizes: sizes.current,
   });
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const itemsRef = useRef(props.items);
   itemsRef.current = props.items;
   const jump = useRef<Jump | null>(null);
   const landing = useRef<(Anchor & Pick<ChatTarget, "words">) | null>(null);
-  const reached = useRef<ChatTarget | null>(null);
+  const reached = useRef<ChatTarget | null>(places?.get(place)?.target ?? null);
+  const settled = useRef<string | null>(null);
   const pinned = useRef(false);
   const stayed = useRef(false);
   const reading = useRef(new Set<string>());
@@ -2126,10 +2171,10 @@ export function ChatView(props: ChatViewProps) {
   const firstKey = rows[0]?.key ?? null;
   const names = session.account?.names;
   if (sizes.current.sessionId !== place) {
-    sizes.current = freshSizes(place);
+    sizes.current = places?.get(place)?.sizes ?? freshSizes(place);
   }
   if (opened.current.sessionId !== place) {
-    opened.current = { sessionId: place, keys: new Map() };
+    opened.current = { sessionId: place, keys: places?.get(place)?.opened ?? new Map() };
   }
   const sameSession = committed.current.sessionId === place;
   const rowSizes = sizesOf(sizes.current, rows);
@@ -2198,6 +2243,7 @@ export function ChatView(props: ChatViewProps) {
           ? undefined
           : { port: props.outputs, sessionId: session.id, View: props.outputView },
       member,
+      formCard: props.formCard,
       agentSteps: (card: ToolRow) => agentSteps(itemsRef.current, card),
       stepOutput: (card: ToolRow, stepId: string) => stepOutput(itemsRef.current, card, stepId),
       onStay: (key: string, open: boolean) => stay.current(key, open),
@@ -2216,6 +2262,7 @@ export function ChatView(props: ChatViewProps) {
       onBackground,
       props.outputs,
       props.outputView,
+      props.formCard,
       session.id,
       member,
       names,
@@ -2321,7 +2368,30 @@ export function ChatView(props: ChatViewProps) {
       redraw();
     }
   }, []);
+  const leavePlace = useCallback((): void => {
+    const { sessionId, opened: keys, sizes: known, seq } = committed.current;
+    if (places === undefined || settled.current !== sessionId || shown.current !== sessionId) {
+      return;
+    }
+    places.delete(sessionId);
+    places.set(sessionId, {
+      opened: keys,
+      sizes: known,
+      anchor: stuck.current ? null : anchor.current,
+      seq,
+      target: reached.current,
+    });
+    const [oldest] = places.keys();
+    if (places.size > PLACES_KEPT && oldest !== undefined) {
+      places.delete(oldest);
+    }
+  }, [places]);
+  useLayoutEffect(() => leavePlace, [leavePlace]);
   useLayoutEffect(() => {
+    if (committed.current.sessionId !== place) {
+      leavePlace();
+      settled.current = null;
+    }
     paging.current = { older, newer, onLoadOlder, onLoadNewer };
     const element = log.current;
     const pending = pendingOlder.current;
@@ -2356,7 +2426,14 @@ export function ChatView(props: ChatViewProps) {
     }
     capture();
     lastFirst.current = firstKey;
-    committed.current = { sessionId: place, heads: headsOf(rows, rowSizes), window: range };
+    committed.current = {
+      sessionId: place,
+      heads: headsOf(rows, rowSizes),
+      window: range,
+      seq: rows.at(-1)?.seq ?? 0,
+      opened: opened.current.keys,
+      sizes: sizes.current,
+    };
   });
   useLayoutEffect(() => {
     if (typeof ResizeObserver !== "function") {
@@ -2523,6 +2600,29 @@ export function ChatView(props: ChatViewProps) {
       const quarter = (log.current?.clientHeight ?? 0) / 4;
       goToRow(at.key, Math.max(JUMP_OFFSET, Math.min(FOUND_OFFSET, quarter)), found && target.words);
     }
+  });
+  useLayoutEffect(() => {
+    if (settled.current === place || !loaded || rows.length === 0) {
+      return;
+    }
+    settled.current = place;
+    const before = places?.get(place);
+    const wentOn = (rows.at(-1)?.seq ?? 0) > (before?.seq ?? 0) && !WORKING.has(session.status);
+    if (
+      before?.anchor == null ||
+      wentOn ||
+      landing.current !== null ||
+      !rows.some((row) => row.key === before.anchor?.key)
+    ) {
+      return;
+    }
+    shown.current = place;
+    stuck.current = false;
+    pinned.current = true;
+    stayed.current = false;
+    reading.current.clear();
+    anchor.current = before.anchor;
+    redraw();
   });
   useEffect(() => {
     if (shown.current !== place) {
@@ -2711,7 +2811,7 @@ export function ChatView(props: ChatViewProps) {
           <FileClicks i18n={i18n} box={log} actions={props.fileActions} menu={props.fileMenu} />
         )}
         {props.pictureView === undefined ? null : <props.pictureView i18n={i18n} box={frame} />}
-        <PinnedPrompt i18n={i18n} log={log} list={list} rows={rows} onGo={onGoTo} />
+        <PinnedPrompt i18n={i18n} sessionId={session.id} log={log} list={list} rows={rows} onGo={onGoTo} />
         {inPast || !loaded || working ? null : props.outside}
         <div className="log" ref={log} aria-busy={!loaded || undefined}>
           <div className="log-in">
@@ -2837,6 +2937,7 @@ export function ChatView(props: ChatViewProps) {
             session={session}
             idea={idea}
             {...(props.contextPanel === undefined ? {} : { contextPanel: props.contextPanel })}
+            {...(props.modePanel === undefined ? {} : { modePanel: props.modePanel })}
             saidBefore={saidBefore}
             onSend={send}
             onInterrupt={props.onInterrupt}

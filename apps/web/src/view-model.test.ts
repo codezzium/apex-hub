@@ -140,10 +140,10 @@ describe("view model", () => {
       summary("old", { archived: true, state: state(over) }),
     ];
     const calls = (here: string | null, settling: string[] = []) =>
-      callingBack(list, here, new Set(settling)).map(({ id }) => id);
+      callingBack(list, new Set(here === null ? [] : [here]), new Set(settling)).map(({ id }) => id);
     expect(calls(null)).toEqual(["asks", "over", "marked"]);
     expect(calls(null, ["over"])).toEqual(["asks", "marked"]);
-    expect(doneIds(list, null)).toEqual(["over", "marked"]);
+    expect(doneIds(list, new Set())).toEqual(["over", "marked"]);
     expect(calls("over")).toEqual(["asks", "marked"]);
     expect(calls("asks")).toEqual(["asks", "over", "marked"]);
     expect(sideRows([summary("a", { state: state(over) })], "x")[0]?.unread).toBe(true);

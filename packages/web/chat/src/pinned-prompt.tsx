@@ -46,12 +46,14 @@ function firstSeenIn(log: HTMLElement, list: HTMLElement): string | undefined {
 
 export function PinnedPrompt({
   i18n,
+  sessionId,
   log,
   list,
   rows,
   onGo,
 }: {
   readonly i18n: I18n;
+  readonly sessionId: string;
   readonly log: RefObject<HTMLElement | null>;
   readonly list: RefObject<HTMLElement | null>;
   readonly rows: readonly Row[];
@@ -60,14 +62,23 @@ export function PinnedPrompt({
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const latest = useRef(rows);
   latest.current = rows;
-  const look = useCallback((): void => {
+  const look = useCallback((): Prompt | null => {
     const next =
       log.current === null || list.current === null
         ? null
         : promptAbove(latest.current, firstSeenIn(log.current, list.current));
     setPrompt((last) => (last?.key === next?.key && last?.text === next?.text ? last : next));
+    return next;
   }, [log, list]);
-  useEffect(look);
+  const [said, setSaid] = useState<Prompt | null>(null);
+  const about = useRef(sessionId);
+  useEffect(() => {
+    const next = look();
+    if (about.current !== sessionId) {
+      about.current = latest.current.length === 0 ? about.current : sessionId;
+      setSaid(next);
+    }
+  });
   useEffect(() => {
     const element = log.current;
     if (element === null) {
@@ -84,7 +95,6 @@ export function PinnedPrompt({
       element.removeEventListener("scroll", onScroll);
     };
   }, [log, look]);
-  const [said, setSaid] = useState<Prompt | null>(null);
   useEffect(() => {
     if (prompt === said) {
       return;

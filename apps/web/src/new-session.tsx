@@ -43,9 +43,9 @@ import {
   useState,
 } from "react";
 import { watchEscape } from "./escape";
-import { PlainTop } from "./first-steps";
 import { crumbsOf, filterFolders, isPathInput, joinPath, parentOf, recentFolders, shown } from "./folders";
 import type { PastPlace } from "./past-dialog";
+import { PlainTop } from "./plain-top";
 
 type Browse =
   | { readonly kind: "idle" }

@@ -1,5 +1,13 @@
 import type { ChangedFile, Workspace } from "@apex-hub/protocol";
-import { type I18n, type Problem, ProblemNote, problemText, Tip, useLater } from "@apex-hub/web-kit";
+import {
+  focusGently,
+  type I18n,
+  type Problem,
+  ProblemNote,
+  problemText,
+  Tip,
+  useLater,
+} from "@apex-hub/web-kit";
 import { ArrowDown, ArrowUp, Columns2, LoaderCircle, Rows2, X } from "lucide-react";
 import {
   type CSSProperties,
@@ -67,18 +75,20 @@ function keepColumns(two: boolean): void {
   }
 }
 
-const placeOfView = (): Element => document.querySelector(".workspace-main") ?? document.body;
+const placeOfView = (): Element =>
+  document.querySelector("[data-active] > .pane-body") ??
+  document.querySelector(".workspace-main") ??
+  document.body;
 
-function useWide(): boolean {
+function useWide(element: Element): boolean {
   const [wide, setWide] = useState(false);
   useLayoutEffect(() => {
-    const element = placeOfView();
     const measure = (): void => setWide(element.clientWidth >= TWO_COLUMNS_FROM);
     measure();
     const watcher = new ResizeObserver(measure);
     watcher.observe(element);
     return () => watcher.disconnect();
-  }, []);
+  }, [element]);
   return wide;
 }
 
@@ -119,7 +129,8 @@ export function DiffView({
   latest.current = picked;
   const drawnNow = useRef(shown);
   drawnNow.current = shown;
-  const wide = useWide();
+  const [home] = useState(placeOfView);
+  const wide = useWide(home);
   const old = shown !== null && shown.key !== key;
   const slow = useLater(shown === null || old);
   useEffect(() => {
@@ -187,12 +198,12 @@ export function DiffView({
     };
   }, [paint, theme]);
   useEffect(() => {
-    const chat = document.querySelector<HTMLElement>(".workspace-main > .chat");
+    const chat = home.querySelector<HTMLElement>(":scope > .chat");
     chat?.toggleAttribute("inert", true);
     return () => {
       chat?.toggleAttribute("inert", false);
     };
-  }, []);
+  }, [home]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const typing = event.target instanceof Element && event.target.matches("input, textarea");
@@ -212,7 +223,7 @@ export function DiffView({
     if (box !== null && seen !== undefined) {
       const first = box.querySelector<HTMLElement>(".dv-change");
       box.scrollTop = first === null ? 0 : first.offsetTop - box.clientHeight / 3;
-      box.focus({ preventScroll: true });
+      focusGently(box);
       for (const pane of box.querySelectorAll(".dv-scroll")) {
         pane.scrollLeft = 0;
       }
@@ -372,6 +383,6 @@ export function DiffView({
         {diff === null ? null : <DiffRuler panes={panes} />}
       </div>
     </section>,
-    placeOfView(),
+    home,
   );
 }

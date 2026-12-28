@@ -1,7 +1,7 @@
 import type { OutsideSeen, OutsideTaken } from "@apex-hub/protocol";
-import { type I18n, toast } from "@apex-hub/web-kit";
+import { type I18n, toast, withSign } from "@apex-hub/web-kit";
 import { CircleAlert, X } from "lucide-react";
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 
 export function OutsideCard({
   i18n,
@@ -53,7 +53,7 @@ export function OutsideCard({
   );
 }
 
-export function tellTaken(i18n: I18n, { messages, working, older, apart }: OutsideTaken): void {
+function tellTaken(i18n: I18n, { messages, working, older, apart }: OutsideTaken): void {
   const more = working
     ? i18n.t("chat.outside.working")
     : older
@@ -70,4 +70,24 @@ export function tellTaken(i18n: I18n, { messages, working, older, apart }: Outsi
     i18n.t(messages === 1 ? "chat.outside.got.one" : "chat.outside.got.other", { n: messages }),
     about,
   );
+}
+
+export async function takeOutside({
+  i18n,
+  take,
+  refused,
+}: {
+  readonly i18n: RefObject<I18n>;
+  readonly take: () => Promise<OutsideTaken>;
+  readonly refused: (key: string) => (error: unknown) => void;
+}): Promise<void> {
+  try {
+    const taken = await withSign(take(), () => {
+      const sign = toast.loading(i18n.current.t("chat.outside.running"));
+      return () => toast.dismiss(sign);
+    });
+    tellTaken(i18n.current, taken);
+  } catch (error) {
+    refused("outside")(error);
+  }
 }

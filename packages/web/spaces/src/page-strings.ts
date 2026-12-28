@@ -1,5 +1,10 @@
 export const SPACES_PAGE_STRINGS = {
   en: {
+    "spaces.invite.title": "Invitation to {name}",
+    "spaces.invite.body": "{who} invited you to the team {name}.",
+    "spaces.invite.bodyAnon": "You are invited to the team {name}.",
+    "spaces.invite.accept": "Accept",
+    "spaces.invite.decline": "Decline",
     "spaces.menu": "Show or hide the sidebar",
     "spaces.copy": "Copy",
     "spaces.copied": "Copied",
@@ -258,6 +263,11 @@ export const SPACES_PAGE_STRINGS = {
       "Every team machine is removed and every member loses access. Type {name} below to go on.",
   },
   tr: {
+    "spaces.invite.title": "{name} daveti",
+    "spaces.invite.body": "{who} seni {name} takımına davet etti.",
+    "spaces.invite.bodyAnon": "{name} takımına davet edildin.",
+    "spaces.invite.accept": "Kabul et",
+    "spaces.invite.decline": "Reddet",
     "spaces.menu": "Kenar çubuğunu göster ya da gizle",
     "spaces.copy": "Kopyala",
     "spaces.copied": "Kopyalandı",

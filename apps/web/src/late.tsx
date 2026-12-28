@@ -9,7 +9,7 @@ import {
 } from "@apex-hub/web-kit";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PlainTop } from "./first-steps";
+import { PlainTop } from "./plain-top";
 
 export interface LatePage<Page> {
   ready(): Page | null;
@@ -82,6 +82,12 @@ export const SPACES_PAGE = latePage(
   () => import("@apex-hub/web-spaces/page"),
   "spaces",
   (page) => page.SPACES_PAGE_STRINGS,
+);
+
+export const DESK_TOOLS = latePage(
+  () => import("./desk-tools"),
+  "desk",
+  (page) => page.DESK_STRINGS,
 );
 
 const REASON_WORDS = latePage(

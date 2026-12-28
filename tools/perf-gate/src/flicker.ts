@@ -853,6 +853,108 @@ const changedListed = `document.querySelectorAll('.changes-files :is(.changes-fi
 const filesListed = until(changedListed, "the changed files");
 const markListed = `void (window.__listed = document.querySelector('.changes-files .changes-file'))`;
 const sameListed = `window.__listed.isConnected`;
+const pressTab = (name: string) => `__flicker.click('.dtab-a', ${JSON.stringify(name)})`;
+const paneTitles = `[...document.querySelectorAll('[data-pane]')].map((pane) => pane.querySelector('.topbar-title')?.textContent).join('|')`;
+const shownBeside = (...names: string[]) =>
+  `${paneTitles} === ${JSON.stringify(names.join("|"))} && [...document.querySelectorAll('.log')].every((log) => log.scrollWidth <= log.clientWidth && log.querySelector('.chat-list > li') !== null)`;
+const tabCount = (count: number) => `document.querySelectorAll('.dtab').length === ${count}`;
+const splitNow = `document.querySelector('.dtabs-split').click()`;
+const typedHere = (text: string) =>
+  `(() => { const field = document.querySelector('[data-pane][data-active] .composer textarea'); field.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(text)}); field.dispatchEvent(new Event('input', { bubbles: true })); })()`;
+const emptyDesk = `(async () => {
+  for (let tab = document.querySelector('.dtab-x'); tab !== null; tab = document.querySelector('.dtab-x')) {
+    tab.click();
+    await new Promise((done) => setTimeout(done, 60));
+  }
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+})()`;
+const oneKept = [rail("Dev"), emptyDesk, row("Try the dev hub"), typedHere("half a thought")];
+const twoTabs = [...oneKept, row("Long history"), typedHere("another one")];
+const twoSides = [...twoTabs, splitNow, until(shownBeside("Try the dev hub", "Long history"), "two sides")];
+const tabScenarios = (phone: boolean): readonly Scenario[] =>
+  phone
+    ? []
+    : [
+        {
+          name: "tabs: the second one brings the bar",
+          setup: oneKept,
+          act: visit("Long history"),
+          expect: `${tabCount(2)} && ${shownBeside("Long history")}`,
+        },
+        {
+          name: "tabs: to the other one",
+          setup: twoTabs,
+          act: pressTab("Try the dev hub"),
+          expect: `${tabCount(2)} && ${shownBeside("Try the dev hub")}`,
+        },
+        {
+          name: "tabs: from a page to a chat",
+          setup: [...oneKept, link("Claude hesapları")],
+          act: pressTab("Try the dev hub"),
+          expect: `${tabCount(2)} && ${shownBeside("Try the dev hub")}`,
+        },
+        {
+          name: "tabs: close the active one",
+          setup: twoTabs,
+          act: `document.querySelector('.dtab[data-current] .dtab-x').click()`,
+          expect: `${tabCount(0)} && ${shownBeside("Try the dev hub")}`,
+        },
+        {
+          name: "tabs: reload with two",
+          setup: twoTabs,
+          reload: "session",
+          expect: `${tabCount(2)} && ${shownBeside("Long history")}`,
+        },
+        {
+          name: "sides: split to the right",
+          setup: twoTabs,
+          act: splitNow,
+          expect: shownBeside("Try the dev hub", "Long history"),
+        },
+        {
+          name: "sides: wake the other one",
+          setup: twoSides,
+          act: pressTab("Try the dev hub"),
+          expect: `${shownBeside("Try the dev hub", "Long history")} && document.querySelector('[data-pane]').dataset.active !== undefined`,
+        },
+        {
+          name: "sides: another chat in one of them",
+          setup: twoSides,
+          act: visit("Questions and plans"),
+          expect: shownBeside("Try the dev hub", "Questions and plans"),
+        },
+        {
+          name: "sides: close one",
+          setup: twoSides,
+          act: `document.querySelector('[data-pane][data-active] .dtab-x').click()`,
+          expect: shownBeside("Try the dev hub"),
+        },
+        {
+          name: "sides: close the side bar",
+          setup: twoSides,
+          act: toggle,
+          expect: `document.querySelector('.sidebar') === null && ${shownBeside("Try the dev hub", "Long history")}`,
+          after: [toggle],
+        },
+        {
+          name: "sides: reload with two",
+          setup: twoSides,
+          reload: "session",
+          expect: shownBeside("Try the dev hub", "Long history"),
+        },
+        {
+          name: "sides: Claude answers in one of them",
+          setup: [
+            ...twoSides,
+            typedHere("say hello from this side"),
+            holdAnswers,
+            `document.querySelector('[data-pane][data-active] .composer button[type="submit"]').click()`,
+          ],
+          act: letAnswersIn,
+          settleMs: 2400,
+          expect: `${shownBeside("Try the dev hub", "Long history")} && document.querySelector('[data-pane][data-active] .chat-list').textContent.includes('hello from this side')`,
+        },
+      ];
 const asideScenarios = (phone: boolean): readonly Scenario[] =>
   phone
     ? []
@@ -1933,6 +2035,7 @@ const everyWidth = (phone: boolean): readonly Scenario[] =>
     pastScenarios,
     panelScenarios,
     asideScenarios,
+    tabScenarios,
     webScenarios,
     phoneScenarios,
     sideScenarios,
@@ -2210,6 +2313,11 @@ const answersScript = (ms: number) => `(() => {
   };
 })();`;
 
+const emptyDeskScript = `if (location.hash === '#/') {
+  for (const kept of [localStorage, sessionStorage]) {
+    for (const key of Object.keys(kept)) if (key.startsWith('apex.desk.')) kept.removeItem(key);
+  }
+}`;
 const forgetFilesScript = `(() => {
   if (sessionStorage.getItem('flicker-page') === '1') return;
   sessionStorage.setItem('flicker-page', '1');
@@ -2320,9 +2428,19 @@ async function missedOf(page: Cdp, expected: string): Promise<string> {
   return `${missed.join(" && ")}${covered === "" ? "" : ` (under a toast: ${covered})`}`;
 }
 
+const ONE_TAB = `(async () => {
+  for (let i = 0; i < 40; i++) {
+    const other = document.querySelector('[data-pane]:not([data-active]) .dtab-x, .dtab:not([data-current]) .dtab-x');
+    if (other === null) return;
+    other.click();
+    await new Promise((done) => setTimeout(done, 60));
+  }
+})()`;
+
 async function run(page: Cdp, scenario: Scenario, latency: number): Promise<Recording> {
   await setUploads(page, "normal");
   await evaluate(page, RESET);
+  await evaluate(page, ONE_TAB);
   await Bun.sleep(400 + latency * 2);
   for (const step of scenario.setup) {
     await take(page, step);
@@ -2516,6 +2634,7 @@ try {
     }
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: answersScript(latency) });
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: forgetFilesScript });
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: emptyDeskScript });
     await page.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `${probe}\nif (sessionStorage.getItem('flicker-auto') === '1') { sessionStorage.removeItem('flicker-auto'); document.addEventListener('DOMContentLoaded', () => window.__flicker.start()); }`,
     });

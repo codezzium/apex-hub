@@ -338,7 +338,7 @@
   color: var(--muted-foreground);
 }
 
-@media (max-width: 46rem) {
+@container pane (max-width: 46rem) {
   .sp-main {
     padding: 1rem 0.875rem 2.5rem;
   }
@@ -650,7 +650,7 @@
   min-height: 3.875rem;
 }
 
-@media (max-width: 30rem) {
+@container pane (max-width: 30rem) {
   .topbar .sp-top-short > span {
     position: absolute;
     width: 1px;
@@ -714,7 +714,7 @@
   font-size: 0.75rem;
 }
 
-@media (max-width: 46rem) {
+@container pane (max-width: 46rem) {
   .sp-wide {
     gap: 1rem;
     padding: 1rem 0.875rem 2.5rem;
@@ -724,6 +724,12 @@
     font-size: 1.25rem;
   }
 
+  .sp-page .sp-row2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 46rem) {
   .sp-row2 {
     grid-template-columns: 1fr;
   }

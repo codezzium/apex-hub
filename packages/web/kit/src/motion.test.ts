@@ -6,14 +6,14 @@ const original = {
   matchMedia: globalThis.matchMedia,
 };
 
-function stubTransition(ready: Promise<void> = Promise.resolve()): string[] {
+function stubTransition(ready: Promise<void> = Promise.resolve(), finished = ready): string[] {
   const calls: string[] = [];
   Object.defineProperty(document, "startViewTransition", {
     configurable: true,
     value: (update: () => void) => {
       calls.push("start");
       update();
-      return { ready };
+      return { ready, finished, skipTransition: () => calls.push("skip") };
     },
   });
   return calls;
@@ -60,6 +60,39 @@ describe("viewTransition", () => {
       expect(lost).toEqual([]);
     } finally {
       process.off("unhandledRejection", note);
+    }
+  });
+
+  test("a press on the moving picture cuts it short and reaches the button that lies there", async () => {
+    let over = (): void => undefined;
+    const finished = new Promise<void>((done) => {
+      over = done;
+    });
+    const calls = stubTransition(Promise.resolve(), finished);
+    stubReducedMotion(false);
+    const button = document.createElement("button");
+    button.addEventListener("click", ({ detail }) => calls.push(`pressed ${detail}`));
+    document.body.append(button);
+    const find = document.elementFromPoint;
+    document.elementFromPoint = () => button;
+    const press = (): void => {
+      document.documentElement.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      document.documentElement.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    };
+    try {
+      viewTransition(() => undefined);
+      press();
+      expect(calls).toEqual(["start", "skip"]);
+      over();
+      await Bun.sleep(1);
+      expect(calls).toEqual(["start", "skip", "pressed 1"]);
+      expect(document.activeElement === button).toBe(true);
+      press();
+      await Bun.sleep(1);
+      expect(calls).toHaveLength(3);
+    } finally {
+      document.elementFromPoint = find;
+      button.remove();
     }
   });
 

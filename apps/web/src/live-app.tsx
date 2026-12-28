@@ -1,46 +1,20 @@
-import type { FileRef } from "@apex-hub/core-transcript";
-import {
-  type Account,
-  DEFAULT_SETTINGS,
-  type FoundMessage,
-  type GrantSummary,
-  SEND_TEXT_LIMIT,
-  type SessionItem,
-  type TakenBack,
-  type UploadedFile,
-} from "@apex-hub/protocol";
-import { accountRows, isRefusedAccount, summarize } from "@apex-hub/web-accounts";
+import { type Account, DEFAULT_SETTINGS, type FoundMessage, type GrantSummary } from "@apex-hub/protocol";
+import { accountRows, summarize } from "@apex-hub/web-accounts";
 import type { AdminApi } from "@apex-hub/web-admin";
-import {
-  type AnswerDetail,
-  type ChatOptions,
-  ChatView,
-  type DraftPort,
-  type FileActions,
-  type FilePort,
-  type Fix,
-  type ForkFrom,
-  type HubSlashCommand,
-  type KeptChanges,
-  type MachineFilePort,
-  type McpPort,
-  type OlderState,
-  type RewindPort,
-  restoreDraft,
-  type WorktreePort,
-} from "@apex-hub/web-chat";
+import type { ChatPlaces, DraftPort, FilePort, KeptChanges } from "@apex-hub/web-chat";
 import {
   type I18n,
   isNarrow,
+  isSmall,
   problemText,
-  reasonText,
   type TellFailure,
   Tip,
   Toaster,
   toast,
   toastProblem,
   useNarrow,
-  useRoomy,
+  useSmall,
+  useWiderThan,
   viewTransition,
   withSign,
 } from "@apex-hub/web-kit";
@@ -53,9 +27,9 @@ import {
   type SidebarSession,
   tellsDone,
 } from "@apex-hub/web-sidebar";
-import { InviteCard, SpaceRail } from "@apex-hub/web-spaces";
-import { type Feed, type HubStore, thinkingOf } from "@apex-hub/web-store";
-import { ArrowLeft, MessageSquare, SearchX, SquarePen } from "lucide-react";
+import { SpaceRail } from "@apex-hub/web-spaces";
+import type { HubStore } from "@apex-hub/web-store";
+import { ArrowLeft, MessageSquare, SquarePen } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -69,15 +43,44 @@ import {
 import { flushSync } from "react-dom";
 import type { AuthApi, Me } from "./auth-api";
 import { AwayLine, useAway } from "./away-line";
+import {
+  ChatPane,
+  type ChatShell,
+  type LatePageName,
+  type Move,
+  Notice,
+  type Panel,
+  useNow,
+} from "./chat-pane";
 import type { ClaudeAsks } from "./claude-asks";
 import type { CommandsSource } from "./commands";
 import { type Connection, isAway } from "./connection";
-import { saveFile } from "./downloads";
-import { FirstSteps, type StepAccount, type StepMachine, TeamStart } from "./first-steps";
+import {
+  activateGroup,
+  activeGroup,
+  activeView,
+  closeTabs,
+  currentOf,
+  type Desk,
+  EMPTY_DESK,
+  keepTab,
+  layOut,
+  openIn,
+  roomForDock,
+  type Shown,
+  type Tab,
+  tabsOf,
+  tabWith,
+  type View,
+  viewFromHash,
+} from "./desk";
+import { DeskView } from "./desk-view";
+import { feedLoaded } from "./feed-loaded";
 import {
   ACCOUNTS_PAGE,
   ADMIN_PAGE,
   CHAT_PANELS,
+  DESK_TOOLS,
   LATER_PAGES,
   type Late,
   LatePlace,
@@ -89,205 +92,26 @@ import {
 import type { Appearance } from "./look";
 import type { PastPlace } from "./past-dialog";
 import { type LayoutPrefs, memoryPrefs } from "./prefs";
-import { tabTitle, useReading, useTabTitle } from "./reading";
-import { tellReturned } from "./returned";
+import { tabTitle, useInFront, useReading, useTabTitle } from "./reading";
 import type { SessionQuestion, sessionActs } from "./session-acts";
 import { type SettingsSource, useSettings } from "./settings";
 import { freshDetail, type SpacesSource, useSpaceDetail, useSpaces } from "./spaces";
-import { usageLine } from "./usage-line";
-import {
-  accountNames,
-  chatAccount,
-  chatSession,
-  keepIds,
-  modelNames,
-  sideRows,
-  textOfOps,
-  type VisibleItems,
-  visibleFrom,
-} from "./view-model";
+import { deskOf, focusComposer, useDesks, useRoom, withDesk, writeHash } from "./use-desk";
+import { accountNames, keepIds, sideRows } from "./view-model";
 import { useLanguage } from "./words";
 import { Workspace } from "./workspace";
 
-const AT_WORK =
-  '.dialog, [role="menu"]:not([data-closed]), [role="listbox"]:not([data-closed]), .topbar-title-input';
-
-type Panel = { readonly sessionId: string } & (
-  | { readonly kind: "servers"; readonly port: McpPort }
-  | { readonly kind: "changes"; readonly port: WorktreePort }
-  | { readonly kind: "file"; readonly port: MachineFilePort; readonly file: FileRef }
-  | {
-      readonly kind: "rewind";
-      readonly port: RewindPort;
-      readonly messageId: string;
-      readonly said: string;
-    }
-);
-
-type View =
-  | { readonly kind: "none" }
-  | { readonly kind: "new" }
-  | { readonly kind: "accounts" }
-  | { readonly kind: "machines" }
-  | { readonly kind: "team" }
-  | { readonly kind: "admin"; readonly path: string }
-  | { readonly kind: "session"; readonly id: string };
-
 const LIST_WAIT_MS = 2000;
 
-const FALLBACK_PREFS = memoryPrefs();
-const NO_ITEMS: readonly SessionItem[] = [];
 const NO_ACCOUNTS: readonly Account[] = [];
+const NO_GRANTS: readonly GrantSummary[] = [];
 const NO_ROWS: readonly SidebarSession[] = [];
-
-function viewFromHash(hash: string): View {
-  if (hash === "#/accounts") {
-    return { kind: "accounts" };
-  }
-  if (hash === "#/machines") {
-    return { kind: "machines" };
-  }
-  if (hash === "#/team") {
-    return { kind: "team" };
-  }
-  const admin = /^#\/admin((?:\/[A-Za-z0-9_.-]{1,64}){0,2})\/?$/.exec(hash);
-  if (admin !== null) {
-    return { kind: "admin", path: admin[1] ?? "" };
-  }
-  const match = /^#\/s\/([A-Za-z0-9_.-]{1,64})$/.exec(hash);
-  return match?.[1] === undefined ? { kind: "none" } : { kind: "session", id: match[1] };
-}
-
-function hashOf(view: View): string {
-  switch (view.kind) {
-    case "session":
-      return `#/s/${view.id}`;
-    case "admin":
-      return `#/admin${view.path}`;
-    case "accounts":
-    case "machines":
-    case "team":
-      return `#/${view.kind}`;
-    default:
-      return "";
-  }
-}
-
-function writeHash(view: View, keep: "replace" | "push" = "replace"): void {
-  const hash = hashOf(view);
-  if (location.hash !== hash) {
-    const url = hash === "" ? location.pathname + location.search : hash;
-    if (keep === "push") {
-      history.pushState(null, "", url);
-    } else {
-      history.replaceState(null, "", url);
-    }
-  }
-}
-
-function useNow(intervalMs: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (intervalMs === null) {
-      return;
-    }
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(timer);
-  }, [intervalMs]);
-  return now;
-}
-
-function useVisibleItems(items: readonly SessionItem[] = NO_ITEMS): readonly SessionItem[] {
-  const last = useRef<VisibleItems>({ source: NO_ITEMS, visible: NO_ITEMS });
-  return useMemo(() => {
-    last.current = visibleFrom(last.current, items);
-    return last.current.visible;
-  }, [items]);
-}
-
-function usePending(feed: Feed | undefined): ReadonlySet<string> {
-  const last = useRef<ReadonlySet<string>>(new Set());
-  const pending = feed?.state?.pending;
-  return useMemo(() => {
-    last.current = keepIds(
-      last.current,
-      (pending ?? []).map((request) => request.requestId),
-    );
-    return last.current;
-  }, [pending]);
-}
-
-function Notice({
-  icon,
-  title,
-  body,
-  action,
-}: {
-  readonly icon: ReactNode;
-  readonly title: string;
-  readonly body: string;
-  readonly action?: ReactNode;
-}) {
-  return (
-    <section className="notice-view">
-      <div className="log-empty">
-        {icon}
-        <strong>{title}</strong>
-        <span>{body}</span>
-        {action}
-      </div>
-    </section>
-  );
-}
-
-interface Move {
-  readonly keep?: "replace" | "push";
-  readonly from?: string | null;
-}
+const SIDE_REM = 21.5;
 
 type PasswordForm = typeof import("./sign-in")["PasswordDialog"];
 
-const NO_CLAUDE: ReadonlySet<string | undefined> = new Set(["claude_missing", "claude_too_old"]);
 const PAGE_AWAY = { detail: { problem: "hub_away" } };
-const LOAD_WAIT_MS = 2000;
 const FOUND_WAIT_MS = 20_000;
-
-function feedLoaded(store: HubStore, sessionId: string, waitMs = LOAD_WAIT_MS): Promise<void> {
-  return new Promise((resolve) => {
-    const look = (): void => {
-      if (store.getSnapshot().feeds.get(sessionId)?.loaded === true) {
-        done();
-      }
-    };
-    const stop = store.subscribe(look);
-    const timer = setTimeout(() => done(), waitMs);
-    const done = (): void => {
-      stop();
-      clearTimeout(timer);
-      resolve();
-    };
-    store.open(sessionId);
-    look();
-  });
-}
-
-function stepMachine(grants: readonly GrantSummary[]): StepMachine | null {
-  const lacking = grants.find((grant) => NO_CLAUDE.has(grant.problem?.problem));
-  const shown = grants.find((grant) => grant.problem === undefined) ?? lacking ?? grants[0];
-  return shown === undefined
-    ? null
-    : {
-        name: shown.machineName,
-        state: shown.problem === undefined ? "ready" : shown === lacking ? "noClaude" : "away",
-      };
-}
-
-function stepAccount(accounts: readonly Account[] | undefined): StepAccount | null {
-  const good = accounts?.find((account) => !isRefusedAccount(account));
-  const shown = good ?? accounts?.[0];
-  return shown === undefined ? null : { name: shown.label, works: good !== undefined };
-}
 
 export interface Signed {
   readonly me: Me;
@@ -299,7 +123,7 @@ export function LiveApp({
   i18n: base,
   store,
   signed,
-  prefs = FALLBACK_PREFS,
+  prefs: givenPrefs,
   drafts,
   files,
   spaces,
@@ -320,10 +144,11 @@ export function LiveApp({
   readonly spaces?: SpacesSource;
   readonly settings?: SettingsSource;
   readonly appearance?: Appearance;
-  readonly admin?: AdminApi;
+  readonly admin?: (page: typeof import("@apex-hub/web-admin/page")) => AdminApi;
   readonly commands?: CommandsSource;
   readonly asks?: ClaudeAsks;
 }) {
+  const [prefs] = useState(() => givenPrefs ?? memoryPrefs());
   const [PasswordDialog, setPasswordDialog] = useState<PasswordForm | null>(null);
   const [adding, setAdding] = useState<"machine" | "account" | null>(null);
   const [tuning, setTuning] = useState(false);
@@ -364,7 +189,34 @@ export function LiveApp({
     said.current = i18n;
     appearance?.apply({ theme, language });
   }, [i18n, appearance, theme, language]);
-  const [view, setView] = useState<View>(() => viewFromHash(location.hash));
+  const spaceState = useSpaces(
+    spaces,
+    prefs,
+    live,
+    useMemo(() => unread("spaces"), [unread]),
+  );
+  const space = spaceState.current;
+  const spaceId = space?.id ?? null;
+  const spaceList = spaceState.list;
+  const activeSpaces = spaceState.active;
+  const selectSpace = spaceState.select;
+  const narrow = useNarrow();
+  const small = useSmall();
+  const sessionsNow = hub.sessions;
+  const titles = useCallback((id: string) => sessionsNow.get(id)?.title, [sessionsNow]);
+  const {
+    desk,
+    latest: desksNow,
+    change,
+    set: setDesk,
+  } = useDesks({
+    prefs,
+    spaceId,
+    spaces: useMemo(() => new Set(spaceList?.map(({ id }) => id)), [spaceList]),
+    titles,
+    saves: !small,
+  });
+  const view = activeView(desk);
   const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrow() && prefs.sidebar() !== false);
   const [awaiting, setAwaiting] = useState(true);
   useEffect(() => {
@@ -393,36 +245,36 @@ export function LiveApp({
   const needsArchive = listView.show !== "active";
   const currentId = view.kind === "session" ? view.id : null;
   const feed = currentId === null ? undefined : hub.feeds.get(currentId);
-  const outgoing = currentId === null ? undefined : hub.outgoing.get(currentId);
   const summary =
     currentId === null ? undefined : (hub.sessions.get(currentId) ?? hub.archived.get(currentId));
-  const covered = useNarrow() && sidebarOpen;
-  const { calls, settling, onFollow } = useReading(store, hub, currentId, covered);
-  const past = feed?.past ?? null;
-  const items = useVisibleItems(past === null ? feed?.items : past.items);
-  const pending = usePending(feed);
+  const covered = narrow && sidebarOpen;
+  const deskBox = useRef<HTMLDivElement>(null);
+  const room = useRoom(deskBox, desk);
+  const layout = useMemo(
+    () => layOut(desk, { apart: room.fits && !small, bars: !small }),
+    [desk, room.fits, small],
+  );
+  const shownViews = layout.panes.flatMap(({ group }) => currentOf(group)?.view ?? []);
+  const shownKey = shownViews.flatMap((shown) => (shown.kind === "session" ? [shown.id] : [])).join(" ");
+  const shownIds = useMemo(() => (shownKey === "" ? [] : shownKey.split(" ")), [shownKey]);
+  const inFront = useInFront();
+  const here = useMemo(() => new Set(inFront && !covered ? shownIds : []), [inFront, covered, shownIds]);
+  const shows = (kind: View["kind"]): boolean => shownViews.some((shown) => shown.kind === kind);
+  const { calls, settling } = useReading(hub, here);
   const status = feed?.state?.status ?? summary?.state?.status;
-  const ticking = thinkingOf(feed?.items ?? NO_ITEMS, status, 0) !== null;
   const clock = useNow(30_000);
   const accountList = hub.accounts?.accounts;
   const accountAlerts = useMemo(() => {
     const counts = summarize(accountRows(i18n, accountList ?? [], clock));
     return { hot: counts.hot, failed: counts.failed, expiring: counts.expiring };
   }, [i18n, accountList, clock]);
-  const tick = useNow(ticking ? 1000 : null);
-  const thinking = useMemo(
-    () => thinkingOf(feed?.items ?? NO_ITEMS, status, tick),
-    [feed?.items, status, tick],
-  );
   const untitled = i18n.t("app.untitled");
   const names = useMemo(() => accountNames(hub.accounts), [hub.accounts]);
   const [grants, setGrants] = useState<readonly GrantSummary[] | null>(null);
-  const showAccounts = view.kind === "accounts";
+  const showAccounts = shows("accounts");
 
-  useEffect(() => {
-    store.show(currentId);
-    writeHash(view);
-  }, [store, currentId, view]);
+  useEffect(() => store.show(shownIds), [store, shownIds]);
+  useEffect(() => writeHash(view), [view]);
 
   const [isAdmin, setIsAdmin] = useState(signed?.me.admin === true);
   const adminPage = useLate(ADMIN_PAGE, base, isAdmin, live);
@@ -431,11 +283,18 @@ export function LiveApp({
   const laterPages = useLate(LATER_PAGES, base, true, live);
   const sideTools = useLate(SIDE_TOOLS, base, true, live);
   const chatPanels = useLate(CHAT_PANELS, base, asks !== undefined && currentId !== null, live);
-  const pages = { accounts: accountsPage, later: laterPages, spaces: spacesPage, panels: chatPanels };
+  const deskTools = useLate(DESK_TOOLS, base, !small, live);
+  const pages = {
+    accounts: accountsPage,
+    later: laterPages,
+    spaces: spacesPage,
+    panels: chatPanels,
+    desk: deskTools,
+  };
   const latest = useRef(pages);
   latest.current = pages;
   const withPage = useCallback(
-    (name: keyof typeof pages, then: () => void): void => {
+    (name: LatePageName, then: () => void): void => {
       const { page, open } = latest.current[name];
       if (page !== null) {
         then();
@@ -457,18 +316,19 @@ export function LiveApp({
   useEffect(() => {
     const follow = (): void => {
       moves.current += 1;
-      setView(viewFromHash(location.hash));
+      const next = viewFromHash(location.hash);
+      if (next.kind !== "none") {
+        setDesk((desks) => withDesk(desks, desks.at, openIn(deskOf(desks), next)));
+      } else if (tabsOf(deskOf(desksNow.current)).length < 2) {
+        setDesk((desks) => withDesk(desks, desks.at, EMPTY_DESK));
+      } else {
+        writeHash(activeView(deskOf(desksNow.current)));
+      }
     };
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
-  }, []);
+  }, [setDesk, desksNow]);
 
-  const spaceState = useSpaces(
-    spaces,
-    prefs,
-    live,
-    useMemo(() => unread("spaces"), [unread]),
-  );
   const spacesVersion = spaceState.version;
   useEffect(() => {
     if (signed === undefined || spacesVersion === 0) {
@@ -487,10 +347,7 @@ export function LiveApp({
       alive = false;
     };
   }, [signed, spacesVersion]);
-  const space = spaceState.current;
-  const spaceId = space?.id ?? null;
   const invited = space?.status === "invited";
-  const activeSpaces = spaceState.active;
   const personalSpace = space?.kind === "personal";
   const mine = useMemo(
     () => grants?.filter((grant) => spaceId === null || grant.spaceId === spaceId) ?? null,
@@ -505,8 +362,6 @@ export function LiveApp({
   inSpace.current = holds;
   const archiveShown = useRef(needsArchive);
   archiveShown.current = needsArchive;
-  const shownId = useRef(currentId);
-  shownId.current = currentId;
   const anySession = useMemo(() => [...hub.sessions.values()].some(holds), [hub.sessions, holds]);
   const spacesKnown = spaces === undefined || spaceState.list !== null;
   const starting =
@@ -533,7 +388,7 @@ export function LiveApp({
   } = useSpaceDetail(
     spaces,
     spaceId,
-    (view.kind === "machines" || view.kind === "team" || starting || adding === "machine") && !invited,
+    (shows("machines") || shows("team") || starting || adding === "machine") && !invited,
     spaceState.version,
     useMemo(() => unread("machines"), [unread]),
   );
@@ -547,11 +402,10 @@ export function LiveApp({
       ),
     [hub.sessions, archivedToo, untitled, holds, settling],
   );
-  const attendedId = covered ? null : currentId;
   const readAll = useCallback(() => {
-    const ids = rows.filter((row) => !row.archived && tellsDone(row, attendedId)).map(({ id }) => id);
+    const ids = rows.filter((row) => !row.archived && tellsDone(row, here)).map(({ id }) => id);
     store.readAll(ids).catch(refused("readAll"));
-  }, [store, rows, attendedId, refused]);
+  }, [store, rows, here, refused]);
   const personalId = spaceState.list?.find((entry) => entry.kind === "personal")?.id;
   const lastCalling = useRef<ReadonlySet<string>>(new Set());
   const callingSpaces = useMemo(() => {
@@ -560,7 +414,6 @@ export function LiveApp({
     return lastCalling.current;
   }, [calls, activeSpaces, personalId]);
   useTabTitle(tabTitle(i18n, calls.length, summary === undefined ? null : summary.title || untitled));
-  const spaceList = spaceState.list;
   const listReady = hub.sidebarLoaded && spacesKnown && (!needsArchive || hub.archivedLoaded);
   const spaceName = space?.name;
   const spaceKind = space?.kind;
@@ -599,7 +452,6 @@ export function LiveApp({
       : new Set(grants.filter((grant) => grant.spaceId === own).map((grant) => grant.id));
   }, [grants, spaceList]);
   const summarySpace = summary?.spaceId;
-  const selectSpace = spaceState.select;
   const followed = useRef<string | null>(null);
   useEffect(() => {
     if (
@@ -612,9 +464,15 @@ export function LiveApp({
     }
     followed.current = currentId;
     if (summarySpace !== spaceId && activeSpaces.has(summarySpace)) {
+      setDesk((desks) => {
+        const tab = tabWith(deskOf(desks), { kind: "session", id: currentId });
+        const left = tab === undefined ? deskOf(desks) : closeTabs(deskOf(desks), [tab.id]);
+        const home = openIn(desks.all[summarySpace] ?? EMPTY_DESK, { kind: "session", id: currentId });
+        return { at: summarySpace, all: { ...desks.all, [desks.at]: left, [summarySpace]: home } };
+      });
       selectSpace(summarySpace);
     }
-  }, [currentId, summarySpace, spaceId, activeSpaces, selectSpace]);
+  }, [currentId, summarySpace, spaceId, activeSpaces, selectSpace, setDesk]);
 
   useEffect(() => {
     if (live) {
@@ -623,7 +481,7 @@ export function LiveApp({
   }, [store, live, unread]);
 
   const askingGrants = useRef<Promise<readonly GrantSummary[]> | null>(null);
-  const wantsGrants = view.kind === "new" || showAccounts;
+  const wantsGrants = shows("new") || showAccounts;
   useEffect(() => {
     if (live && spacesVersion >= 0) {
       askingGrants.current ??= store.grants().finally(() => {
@@ -639,33 +497,75 @@ export function LiveApp({
     }
   }, [store, showAccounts, live, unread]);
 
-  const missing = currentId !== null && summary === undefined && hub.sidebarLoaded && feed?.denied !== true;
+  const strays = tabsOf(desk)
+    .flatMap(({ view: open }) => (open.kind === "session" ? [open.id] : []))
+    .filter((id) => !hub.sessions.has(id) && !hub.archived.has(id) && !shownIds.includes(id))
+    .join(" ");
+  const looks = hub.sidebarLoaded && live;
   useEffect(() => {
-    if (missing && currentId !== null) {
-      store.lookup(currentId).catch(unread("session"));
+    if (!looks || strays === "") {
+      return;
     }
-  }, [store, missing, currentId, unread]);
+    let current = true;
+    for (const id of strays.split(" ")) {
+      store.lookup(id).then(
+        () => {
+          const { sessions, archived } = store.getSnapshot();
+          if (current && !sessions.has(id) && !archived.has(id)) {
+            const gone = tabWith(deskOf(desksNow.current), { kind: "session", id });
+            setDesk((desks) => withDesk(desks, desks.at, closeTabs(deskOf(desks), [gone?.id ?? ""])));
+          }
+        },
+        () => undefined,
+      );
+    }
+    return () => {
+      current = false;
+    };
+  }, [store, looks, strays, desksNow, setDesk]);
 
   const [cameFrom, setCameFrom] = useState<string | null>(null);
   const moves = useRef(0);
+  const homeFor = useRef<(id: string) => string | null>(() => null);
+  homeFor.current = (id) => {
+    const at = (hub.sessions.get(id) ?? hub.archived.get(id))?.spaceId;
+    return at === undefined || spaceId === null || at === spaceId || !activeSpaces.has(at) ? null : at;
+  };
   const go = useCallback(
-    (next: View, { keep = "push", from = null }: Move = {}) => {
+    (next: View, { keep = "push", from = null, kept = false, instead, focus = false }: Move = {}) => {
       moves.current += 1;
       if (next.kind === "session") {
         store.open(next.id);
       }
-      writeHash(next, keep);
-      viewTransition(() =>
-        flushSync(() => {
-          setView(next);
-          setCameFrom(from);
-          if (isNarrow()) {
-            setSidebarOpen(false);
+      const home = next.kind === "session" ? homeFor.current(next.id) : null;
+      change(
+        (desks) => {
+          if (next.kind === "none") {
+            const closing = activeGroup(deskOf(desks))?.current ?? "";
+            return withDesk(desks, desks.at, closeTabs(deskOf(desks), [closing]));
           }
-        }),
+          const at = home ?? desks.at;
+          const before = desks.all[at] ?? EMPTY_DESK;
+          const old = instead === undefined ? undefined : tabWith(before, instead)?.id;
+          const how = { kept: kept && !isSmall(), ...(old === undefined ? {} : { instead: old }) };
+          return withDesk(desks, at, openIn(before, next, how));
+        },
+        {
+          keep,
+          also: () => {
+            if (home !== null) {
+              selectSpace(home);
+            }
+            setCameFrom(from);
+            if (isNarrow()) {
+              setSidebarOpen(false);
+            }
+          },
+          ...(focus ? { after: focusComposer } : {}),
+        },
       );
     },
-    [store],
+    [store, change, selectSpace],
   );
 
   const [searchAsked, setSearchAsked] = useState(0);
@@ -719,31 +619,6 @@ export function LiveApp({
       setSearchAsked(0);
     }
   }, [sidebarOpen]);
-  const onLoadNewer = useCallback(() => {
-    if (currentId !== null) {
-      void store.loadNewer(currentId);
-    }
-  }, [store, currentId]);
-  const onLeavePast = useCallback(() => {
-    if (currentId !== null) {
-      store.leavePast(currentId);
-    }
-  }, [store, currentId]);
-  const onLoadOlder = useCallback(() => {
-    if (currentId !== null) {
-      void store.loadOlder(currentId);
-    }
-  }, [store, currentId]);
-  const onSend = useCallback(
-    (text: string, sent: readonly UploadedFile[]) => {
-      moves.current += 1;
-      return currentId === null ? Promise.resolve() : store.send(currentId, text, sent);
-    },
-    [store, currentId],
-  );
-  const summaryGrant = summary?.grantId;
-  const summaryCwd = summary?.cwd;
-  const summaryMachine = summary?.machineName;
   const [pastPlace, setPastPlace] = useState<PastPlace | null>(null);
   const openPast = useCallback(
     (place: PastPlace) => {
@@ -756,85 +631,10 @@ export function LiveApp({
     (id: string) => {
       void feedLoaded(store, id).then(() => {
         setPastPlace(null);
-        go({ kind: "session", id });
+        go({ kind: "session", id }, { kept: true });
       });
     },
     [store, go],
-  );
-  const summaryTitle = summary === undefined || summary.title === "" ? untitled : summary.title;
-  const onHubCommand = useCallback(
-    (name: HubSlashCommand, args: string) => {
-      if (currentId === null || summaryGrant === undefined || summaryCwd === undefined) {
-        return;
-      }
-      if (name === "clear") {
-        store
-          .create({ grantId: summaryGrant, cwd: summaryCwd, ...(args === "" ? {} : { title: args }) })
-          .then((created) => go({ kind: "session", id: created.id }), refused("create"));
-        return;
-      }
-      const machine = summaryMachine ?? "";
-      if (name === "resume") {
-        openPast({ grantId: summaryGrant, folder: summaryCwd, machine, query: args });
-      } else if (commands !== undefined) {
-        withPage("later", () => LATER_PAGES.ready()?.updateClaude(said, commands, currentId, machine));
-      }
-    },
-    [currentId, summaryGrant, summaryCwd, summaryMachine, store, go, refused, commands, openPast, withPage],
-  );
-  const giveBack = useCallback(
-    (sessionId: string) =>
-      ({ opIds, text: said }: TakenBack): void => {
-        const text = said ?? textOfOps(store.getSnapshot().feeds.get(sessionId)?.items ?? NO_ITEMS, opIds);
-        if (drafts !== undefined && text !== "") {
-          restoreDraft(drafts, sessionId, text);
-        }
-      },
-    [store, drafts],
-  );
-  const copying = useRef(new Set<string>());
-  const onFork = useCallback(
-    async (at?: ForkFrom): Promise<void> => {
-      if (currentId === null || copying.current.has(currentId)) {
-        return;
-      }
-      copying.current.add(currentId);
-      const from = moves.current;
-      const written = drafts?.read(currentId);
-      const title = i18n.t("app.fork.title", { title: summaryTitle });
-      const copy = async (): Promise<string> => {
-        const { session, text } = await store.fork(currentId, { title, ...at });
-        if (drafts !== undefined && text !== null && text !== "") {
-          restoreDraft(drafts, session.id, text);
-        }
-        await feedLoaded(store, session.id);
-        return session.id;
-      };
-      try {
-        const id = await withSign(copy(), () => {
-          const sign = toast.loading(i18n.t("app.fork.running"));
-          return () => toast.dismiss(sign);
-        });
-        const open = (): void => go({ kind: "session", id });
-        const wentOn =
-          moves.current !== from ||
-          drafts?.read(currentId) !== written ||
-          document.querySelector(AT_WORK) !== null;
-        if (!wentOn) {
-          open();
-        } else {
-          const { t } = said.current;
-          toast.success(t("app.fork.ready", { title }), {
-            action: { label: t("app.expired.open"), onClick: open },
-          });
-        }
-      } catch (error) {
-        refused("fork")(error);
-      } finally {
-        copying.current.delete(currentId);
-      }
-    },
-    [store, currentId, summaryTitle, drafts, go, refused, i18n],
   );
   const openPanel = useCallback(
     (next: Panel) => {
@@ -843,187 +643,44 @@ export function LiveApp({
     },
     [withPage],
   );
-  const onServers = useCallback(() => {
-    if (currentId !== null && asks !== undefined) {
-      openPanel({ sessionId: currentId, kind: "servers", port: asks.mcp(currentId) });
-    }
-  }, [asks, currentId, openPanel]);
-  const roomy = useRoomy();
+  const roomy = useWiderThan(roomForDock(desk, sidebarOpen ? SIDE_REM : 0));
   const [docked, setDocked] = useState(() => prefs.changes());
   useEffect(() => prefs.setChanges(docked), [prefs, docked]);
   const [trees] = useState(() => new Map<string, KeptChanges>());
+  const [places] = useState<ChatPlaces>(() => new Map());
   const worktree = useMemo(
     () => (currentId === null || asks === undefined ? null : asks.worktree(currentId)),
     [asks, currentId],
   );
-  const toggleDock = useCallback(() => viewTransition(() => flushSync(() => setDocked((open) => !open))), []);
-  const openChanges = useCallback(() => {
-    if (currentId !== null && worktree !== null) {
-      openPanel({ sessionId: currentId, kind: "changes", port: worktree });
-    }
-  }, [worktree, currentId, openPanel]);
-  const download = useCallback(
-    async (sessionId: string, path: string, beside?: string): Promise<void> => {
-      const name = path.slice(path.lastIndexOf("/") + 1);
-      if (asks === undefined) {
-        return;
-      }
-      try {
-        saveFile(
-          await withSign(asks.offer(sessionId, path, beside), () => {
-            const sign = toast.loading(said.current.t("app.download.running", { name }));
-            return () => toast.dismiss(sign);
-          }),
-        );
-      } catch (error) {
-        fail(said.current.t("app.did.download", { name }), error);
-      }
-    },
-    [asks, fail],
-  );
-  const fileActions = useMemo<FileActions | undefined>(
-    () =>
-      currentId === null || asks === undefined
-        ? undefined
-        : {
-            view: (file) =>
-              openPanel({
-                sessionId: currentId,
-                kind: "file",
-                file,
-                port: {
-                  look: (path, beside) => asks.look(currentId, path, beside),
-                  download: (path) => download(currentId, path),
-                },
-              }),
-            download: ({ path, beside }) => void download(currentId, path, beside),
-          },
-    [asks, currentId, download, openPanel],
-  );
-  const onRewind = useCallback(
-    (messageId: string, said: string) => {
-      if (currentId !== null && asks !== undefined) {
-        const port = asks.rewind(currentId, messageId);
-        openPanel({ sessionId: currentId, kind: "rewind", port, messageId, said });
-      }
-    },
-    [asks, currentId, openPanel],
-  );
+  const woke = useRef(false);
+  const toggleDock = useCallback(() => {
+    const flip = (open: boolean): boolean => !open || woke.current;
+    viewTransition(() => flushSync(() => setDocked(flip)));
+  }, []);
+  const dockOn = useMemo(() => ({ open: docked, onToggle: toggleDock }), [docked, toggleDock]);
+  const dockOff = useMemo(() => ({ open: false, onToggle: toggleDock }), [toggleDock]);
   const closePanel = useCallback(() => setPanel((current) => (current === panel ? null : current)), [panel]);
-  const onInterrupt = useCallback(() => {
-    if (currentId !== null) {
-      store.interrupt(currentId).then((result) => {
-        giveBack(currentId)(result);
-        if (result.failed !== undefined) {
-          toastProblem(said.current.t("app.did.interrupt"), reasonText(said.current, result.failed));
-        }
-      }, refused("interrupt"));
-    }
-  }, [store, currentId, giveBack, refused]);
-  const onStop = useCallback(() => {
-    if (currentId !== null) {
-      store.stop(currentId).then(giveBack(currentId), refused("stop"));
-    }
-  }, [store, currentId, giveBack, refused]);
-  const onTakeBack = useCallback(
-    (messageId?: string, drop = false): Promise<void> =>
-      currentId === null
-        ? Promise.resolve()
-        : store
-            .takeBack(currentId, messageId)
-            .then(drop ? () => undefined : giveBack(currentId), refused("takeBack")),
-    [store, currentId, giveBack, refused],
-  );
-  const onSendNow = useCallback(
-    (messageId: string): Promise<void> =>
-      currentId === null
-        ? Promise.resolve()
-        : store.sendNow(currentId, messageId).catch((error: unknown) => {
-            refused("sendNow")(error);
-            throw error;
-          }),
-    [store, currentId, refused],
-  );
-  const onUntold = useCallback(
-    (sessionId: string, error: unknown) =>
-      tellReturned(
-        said.current,
-        sessionId,
-        error,
-        store.getSnapshot().sessions.get(sessionId)?.readOnly === true,
-      ),
-    [store],
-  );
-  const onStopTask = useCallback(
-    (taskId: string): Promise<void> =>
-      currentId === null
-        ? Promise.resolve()
-        : store.stopTask(currentId, taskId).catch((error: unknown) => {
-            refused("stopTask")(error);
-            throw error;
-          }),
-    [store, currentId, refused],
-  );
-  const onBackground = useCallback(
-    (toolUseId: string): Promise<void> =>
-      currentId === null
-        ? Promise.resolve()
-        : store.toBackground(currentId, toolUseId).catch((error: unknown) => {
-            refused("toBackground")(error);
-            throw error;
-          }),
-    [store, currentId, refused],
-  );
-  const onAnswer = useCallback(
-    (requestId: string, allow: boolean, detail?: AnswerDetail): Promise<void> =>
-      currentId === null
-        ? Promise.resolve()
-        : store.answer(currentId, requestId, allow, detail).catch((error: unknown) => {
-            refused("answer")(error);
-            throw error;
-          }),
-    [store, currentId, refused],
-  );
-  const onOptions = useCallback(
-    ({ fileMode, ...options }: ChatOptions) => {
-      if (currentId === null) {
-        return;
-      }
-      if (fileMode !== undefined) {
-        store.setFileMode(currentId, fileMode).catch(refused("options"));
-        return;
-      }
-      store.setOptions(currentId, options).then((later) => {
-        if (later !== undefined) {
-          const { t } = said.current;
-          toast.info(t("app.options.later"), {
-            id: "options:later",
-            description: t("app.options.later.when"),
-          });
-        }
-      }, refused("options"));
-    },
-    [store, currentId, refused],
-  );
-  const onRename = useCallback(
-    (title: string) => {
-      if (currentId !== null) {
-        store.rename(currentId, title).catch(refused("rename"));
-      }
-    },
-    [store, currentId, refused],
-  );
   const onRemoved = useCallback(
     (ids: readonly string[]) => {
       for (const id of ids) {
         drafts?.write(id, "");
         files?.forget(id);
       }
-      if (shownId.current !== null && ids.includes(shownId.current)) {
-        go({ kind: "none" }, { keep: "replace" });
-      }
+      const gone = (tab: Tab): boolean => tab.view.kind === "session" && ids.includes(tab.view.id);
+      const without = (from: Desk): Desk =>
+        closeTabs(
+          from,
+          tabsOf(from).flatMap((tab) => (gone(tab) ? [tab.id] : [])),
+        );
+      change(
+        ({ at, all }) => ({
+          at,
+          all: Object.fromEntries(Object.entries(all).map(([space, kept]) => [space, without(kept)])),
+        }),
+        { keep: "replace" },
+      );
     },
-    [go, drafts, files],
+    [change, drafts, files],
   );
   const [question, setQuestion] = useState<SessionQuestion | null>(null);
   const [asksBeside, setAsksBeside] = useState(currentId);
@@ -1049,58 +706,6 @@ export function LiveApp({
       null,
     [later, store, refused, onRemoved, openPast],
   );
-  const onArchive = useCallback(
-    (archived: boolean) => {
-      if (currentId !== null) {
-        act(({ actions }) => actions.archive([currentId], archived));
-      }
-    },
-    [act, currentId],
-  );
-  const joined = hub.status === "live";
-  useEffect(() => {
-    if (currentId === null || !joined) {
-      return;
-    }
-    const look = (): void => store.lookOutside(currentId);
-    look();
-    window.addEventListener("focus", look);
-    return () => window.removeEventListener("focus", look);
-  }, [store, currentId, joined]);
-  const takeOutside = useCallback(async (): Promise<void> => {
-    const panels = latest.current.panels.page;
-    if (currentId === null || panels === null) {
-      return;
-    }
-    try {
-      const taken = await withSign(store.takeOutside(currentId), () => {
-        const sign = toast.loading(said.current.t("chat.outside.running"));
-        return () => toast.dismiss(sign);
-      });
-      panels.tellTaken(said.current, taken);
-    } catch (error) {
-      refused("outside")(error);
-    }
-  }, [store, currentId, refused]);
-  const onOutside = useCallback(() => withPage("panels", () => void takeOutside()), [withPage, takeOutside]);
-  const onUnread = useCallback(() => {
-    if (currentId !== null) {
-      store.markUnread(currentId).catch(refused("unread"));
-    }
-  }, [store, currentId, refused]);
-  const onAccount = useCallback(
-    (accountMode: string) => {
-      if (currentId !== null) {
-        store.chooseAccount(currentId, accountMode).catch(refused("account"));
-      }
-    },
-    [store, currentId, refused],
-  );
-  const onDelete = useCallback(() => {
-    if (currentId !== null) {
-      act(({ actions }) => actions.remove(currentId));
-    }
-  }, [act, currentId]);
   const { archivedLoaded } = hub;
   const archiveFresh = useRef(false);
   const chooseView = useCallback(
@@ -1161,13 +766,65 @@ export function LiveApp({
     if (covered) {
       toggleSidebar();
     } else if (currentId !== null) {
-      go({ kind: "none" });
+      go({ kind: "none" }, { focus: true });
     }
     return covered || currentId !== null;
   };
   useEffect(() => later?.watchChatEscape(() => leave.current()), [later]);
 
-  const selectSession = useCallback((id: string) => go({ kind: "session", id }), [go]);
+  const selectSession = useCallback(
+    (id: string) => {
+      const byKey = document.activeElement?.matches(".srow-a:focus-visible") === true;
+      go({ kind: "session", id }, { focus: !byKey });
+    },
+    [go],
+  );
+  const keep = useCallback(
+    (tabId: string) => {
+      if (!isSmall()) {
+        setDesk((desks) => withDesk(desks, desks.at, keepTab(deskOf(desks), tabId)));
+      }
+    },
+    [setDesk],
+  );
+  const keepSession = useCallback(
+    (id: string) => keep(tabWith(deskOf(desksNow.current), { kind: "session", id })?.id ?? ""),
+    [keep, desksNow],
+  );
+  const onActive = useCallback(
+    (groupId: string, pressed: boolean) => {
+      const sleeping = deskOf(desksNow.current).active !== groupId;
+      if (pressed) {
+        woke.current = sleeping;
+      }
+      if (sleeping) {
+        setDesk((desks) => withDesk(desks, desks.at, activateGroup(deskOf(desks), groupId)));
+      }
+    },
+    [desksNow, setDesk],
+  );
+  const tools = deskTools.page;
+  const deskActs = useMemo(
+    () =>
+      tools?.createActs({
+        box: () => deskBox.current,
+        desks: desksNow,
+        change,
+        set: setDesk,
+        moved: (shown) => {
+          moves.current += 1;
+          if (shown?.kind === "session") {
+            store.open(shown.id);
+          }
+        },
+        keep,
+        rename: (id, title) => void store.rename(id, title).catch(refused("rename")),
+        noRoom: () => toast.info(said.current.t("desk.noRoom"), { id: "desk:room" }),
+      }) ?? null,
+    [tools, store, change, setDesk, desksNow, keep, refused],
+  );
+  const carrier = small ? null : (deskActs?.carrier ?? null);
+  useEffect(() => tools?.watchTyping(), [tools]);
   const startNew = useCallback(() => go({ kind: "new" }), [go]);
   const prefetchSession = useCallback((id: string) => store.open(id), [store]);
   const startIn = useCallback(
@@ -1175,7 +832,10 @@ export function LiveApp({
       if (group.grantId !== null) {
         store
           .create({ grantId: group.grantId, cwd: group.cwd })
-          .then((created) => go({ kind: "session", id: created.id }), refused("create"));
+          .then(
+            (created) => go({ kind: "session", id: created.id }, { kept: true, focus: true }),
+            refused("create"),
+          );
       }
     },
     [store, go, refused],
@@ -1204,18 +864,30 @@ export function LiveApp({
   const viewKind = view.kind;
   const switchSpace = useCallback(
     (next: string) => {
-      selectSpace(next);
       const personal = spaceState.list?.find((entry) => entry.id === next)?.kind === "personal";
-      if (
-        viewKind === "session" ||
-        viewKind === "new" ||
-        viewKind === "admin" ||
-        (viewKind === "team" && personal)
-      ) {
-        go({ kind: "none" });
-      }
+      const stays = viewKind === "accounts" || viewKind === "machines" || (viewKind === "team" && !personal);
+      moves.current += 1;
+      change(
+        (desks) => {
+          const left = deskOf(desks);
+          const tab = tabsOf(left).find(({ id }) => id === activeGroup(left)?.current);
+          const goal = isSmall() ? EMPTY_DESK : (desks.all[next] ?? EMPTY_DESK);
+          if (tab === undefined || !(stays || viewKind === "admin")) {
+            return { at: next, all: { ...desks.all, [next]: goal } };
+          }
+          const all = { ...desks.all, [desks.at]: closeTabs(left, [tab.id]) };
+          const there = !stays ? (all[next] ?? goal) : next === desks.at ? left : openIn(goal, tab.view);
+          return { at: next, all: { ...all, [next]: there } };
+        },
+        {
+          also: () => {
+            selectSpace(next);
+            setCameFrom(null);
+          },
+        },
+      );
     },
-    [selectSpace, viewKind, go, spaceState.list],
+    [selectSpace, viewKind, change, spaceState.list],
   );
   const reloadSpaces = spaceState.reload;
   const createTeam = useCallback(
@@ -1224,19 +896,19 @@ export function LiveApp({
         ? Promise.resolve()
         : spaces.port.createTeam(name).then((created) => {
             reloadSpaces();
-            selectSpace(created.id);
-            go({ kind: "team" });
+            change((desks) => withDesk(desks, created.id, openIn(EMPTY_DESK, { kind: "team" })), {
+              also: () => selectSpace(created.id),
+            });
           }),
-    [spaces, reloadSpaces, selectSpace, go],
+    [spaces, reloadSpaces, selectSpace, change],
   );
   const toPersonal = useCallback(() => {
     const own = spaceState.list?.find((entry) => entry.kind === "personal");
     reloadSpaces();
-    if (own !== undefined) {
-      selectSpace(own.id);
-    }
-    go({ kind: "none" });
-  }, [spaceState.list, reloadSpaces, selectSpace, go]);
+    change(({ at, all: { [at]: _, ...all } }) => ({ at: own?.id ?? at, all }), {
+      also: () => (own === undefined ? undefined : selectSpace(own.id)),
+    });
+  }, [spaceState.list, reloadSpaces, selectSpace, change]);
   const changePassword = useCallback(() => {
     loadSignIn(base).then(
       (page) => setPasswordDialog(() => page.PasswordDialog),
@@ -1251,28 +923,6 @@ export function LiveApp({
     }
   }, [spaces, personalSpace, openMachines, withPage]);
   const addAccount = useCallback(() => withPage("accounts", () => setAdding("account")), [withPage]);
-  const onFix = useCallback(
-    (fix: Fix) => {
-      switch (fix) {
-        case "accounts":
-          go({ kind: "accounts" }, { from: currentId });
-          return;
-        case "addAccount":
-          addAccount();
-          return;
-        case "machines":
-          openMachinesFrom(currentId);
-          return;
-        case "newSession":
-          startNew();
-          return;
-        case "updateClaude":
-          onHubCommand("update-claude", "");
-          return;
-      }
-    },
-    [go, openMachinesFrom, addAccount, startNew, onHubCommand, currentId],
-  );
   const openSettings = useCallback(() => withPage("later", () => setTuning(true)), [withPage]);
   const signOut = useCallback(() => {
     if (signed !== undefined) {
@@ -1280,68 +930,19 @@ export function LiveApp({
     }
   }, [signed, refused]);
 
-  const olderSeq = past === null ? feed?.olderSeq : past.olderSeq;
-  const olderLoads = past === null ? feed?.loadingOlder === true : past.loading.older;
-  const older: OlderState = olderLoads ? "loading" : olderSeq != null ? "more" : "none";
-  const state = feed?.state ?? summary?.state ?? null;
-  const grantId = summary?.grantId ?? null;
-  const mode = state?.accountMode ?? "auto";
-  const active = state?.activeAccountId ?? null;
-  const account = useMemo(
-    () => (grantId === null ? null : chatAccount({ grantId, mode, active }, hub.accounts, names, clock)),
-    [grantId, mode, active, hub.accounts, names, clock],
-  );
-  const limits = useMemo(
-    () => usageLine(i18n, hub.accounts, active, clock),
-    [i18n, hub.accounts, active, clock],
-  );
-  const feedState = feed?.state;
-  const models = currentId === null ? undefined : hub.catalogs.get(currentId);
-  const named = models !== undefined || grantId === null ? undefined : modelNames(hub, grantId);
-  const chatGrant = grants?.find((grant) => grant.id === grantId);
-  const member = spaceList?.find((entry) => entry.id === summarySpace)?.role === "member";
-  const session = useMemo(
-    () =>
-      summary === undefined
-        ? null
-        : chatSession(
-            summary,
-            feedState,
-            pending,
-            thinking,
-            untitled,
-            account,
-            models,
-            named,
-            chatGrant,
-            member,
-            limits,
-          ),
-    [summary, feedState, pending, thinking, untitled, account, models, named, chatGrant, member, limits],
-  );
-  const outsideSeen = (feedState ?? summary?.state)?.outside;
-  const catalogKey = `${mode}|${active ?? ""}|${state?.modelsAt ?? ""}|${state?.appliedModel ?? ""}`;
-  useEffect(() => {
-    if (currentId !== null && live) {
-      store.loadModels(currentId, catalogKey).catch(() => undefined);
-    }
-  }, [store, currentId, catalogKey, live]);
-  const unknownActive = active !== null && hub.accounts !== null && !names.has(active);
-  useEffect(() => {
-    if (unknownActive && live) {
-      store.loadAccounts().catch(unread("accounts"));
-    }
-  }, [store, unknownActive, live, unread]);
-
   const meId = signed?.me.id ?? "";
   const pageOpen =
-    showAccounts ||
+    view.kind === "accounts" ||
     view.kind === "machines" ||
     view.kind === "team" ||
     view.kind === "admin" ||
     view.kind === "new" ||
     starting;
   const AdminPage = adminPage.page?.AdminPage;
+  const adminPort = useMemo(
+    () => (admin === undefined || adminPage.page === null ? null : admin(adminPage.page)),
+    [admin, adminPage.page],
+  );
   const MachinesPage = spacesPage.page?.MachinesPage;
   const TeamPage = spacesPage.page?.TeamPage;
   const AddMachineDialog = spacesPage.page?.AddMachineDialog;
@@ -1349,14 +950,6 @@ export function LiveApp({
   const SettingsDialog = laterPages.page?.SettingsDialog;
   const AccountsPage = accountsPage.page?.AccountsPage;
   const AddAccountDialog = accountsPage.page?.AddAccountDialog;
-  const PreviewLinks = chatPanels.page?.PreviewLinks;
-  const links = useMemo(
-    () =>
-      PreviewLinks === undefined || asks === undefined || currentId === null ? null : (
-        <PreviewLinks key={currentId} i18n={i18n} sessionId={currentId} ask={asks.preview} />
-      ),
-    [PreviewLinks, asks, currentId, i18n],
-  );
   const late = ({ failed, retry }: Late<unknown>): ReactNode => (
     <LatePlace i18n={i18n} failed={failed} onRetry={retry} onToggleSidebar={toggleSidebar} />
   );
@@ -1374,24 +967,12 @@ export function LiveApp({
         </button>
       </Tip>
     );
-  let main: ReactNode;
-  let dock: ReactNode = null;
-  if (view.kind === "admin" && admin !== undefined && isAdmin) {
-    main =
-      AdminPage === undefined ? (
-        late(adminPage)
-      ) : (
-        <AdminPage
-          i18n={i18n}
-          api={admin}
-          meId={meId}
-          path={view.path}
-          onPath={openAdminAt}
-          onToggleSidebar={toggleSidebar}
-        />
-      );
-  } else if (invited && spaces !== undefined && space !== null && view.kind !== "accounts") {
-    main = (
+  const InviteCard = spacesPage.page?.InviteCard;
+  const invite =
+    !invited || spaces === undefined || space === null || view.kind === "accounts" ? null : InviteCard ===
+      undefined ? (
+      late(spacesPage)
+    ) : (
       <InviteCard
         key={space.id}
         i18n={i18n}
@@ -1407,9 +988,64 @@ export function LiveApp({
         onFailed={fail}
       />
     );
-  } else if (view.kind === "machines" && spaces !== undefined) {
-    main =
-      MachinesPage === undefined ? (
+  const Steps = laterPages.page;
+  const firstSteps = !(teamStart || starting) ? null : Steps === null ? (
+    late(laterPages)
+  ) : !teamStart ? (
+    <Steps.FirstSteps
+      i18n={i18n}
+      machine={Steps.stepMachine(mine ?? NO_GRANTS)}
+      account={Steps.stepAccount(accountList)}
+      onAddMachine={addMachine}
+      onAddAccount={addAccount}
+      onMachines={openMachines}
+      onAccounts={openAccounts}
+      onStart={startNew}
+      onToggleSidebar={toggleSidebar}
+    />
+  ) : detail === null ? null : (
+    <Steps.TeamStart
+      i18n={i18n}
+      canManage={detail.canManage}
+      owners={detail.members
+        .filter((member) => member.status === "active" && member.role !== "member")
+        .map((member) => member.displayName)
+        .join(", ")}
+      onMachines={openMachines}
+      onToggleSidebar={toggleSidebar}
+    />
+  );
+  const pick =
+    hub.sidebarLoaded && spacesKnown && anySession ? (
+      <Notice
+        icon={<MessageSquare className="icon" />}
+        title={i18n.t("app.pick.title")}
+        body={i18n.t("app.pick.body")}
+        action={
+          <button type="button" className="btn btn-outline" onClick={startNew}>
+            <SquarePen className="icon-sm" />
+            {i18n.t("sidebar.new")}
+          </button>
+        }
+      />
+    ) : null;
+  const page = (shown: Shown): ReactNode => {
+    if (shown.kind === "admin" && admin !== undefined && isAdmin) {
+      return AdminPage === undefined || adminPort === null ? (
+        late(adminPage)
+      ) : (
+        <AdminPage
+          i18n={i18n}
+          api={adminPort}
+          meId={meId}
+          path={shown.path}
+          onPath={openAdminAt}
+          onToggleSidebar={toggleSidebar}
+        />
+      );
+    }
+    if (shown.kind === "machines" && spaces !== undefined) {
+      return MachinesPage === undefined ? (
         late(spacesPage)
       ) : (
         <MachinesPage
@@ -1424,9 +1060,9 @@ export function LiveApp({
           back={back}
         />
       );
-  } else if (view.kind === "team" && spaces !== undefined && (spaceList === null || space?.kind === "team")) {
-    main =
-      TeamPage === undefined ? (
+    }
+    if (shown.kind === "team" && spaces !== undefined && (spaceList === null || space?.kind === "team")) {
+      return TeamPage === undefined ? (
         late(spacesPage)
       ) : (
         <TeamPage
@@ -1443,156 +1079,34 @@ export function LiveApp({
           onToggleSidebar={toggleSidebar}
         />
       );
-  } else if (teamStart) {
-    main =
-      detail === null ? null : (
-        <TeamStart
-          i18n={i18n}
-          canManage={detail.canManage}
-          owners={detail.members
-            .filter((member) => member.status === "active" && member.role !== "member")
-            .map((member) => member.displayName)
-            .join(", ")}
-          onMachines={openMachines}
-          onToggleSidebar={toggleSidebar}
-        />
-      );
-  } else if (starting) {
-    main = (
-      <FirstSteps
-        i18n={i18n}
-        machine={stepMachine(mine)}
-        account={stepAccount(accountList)}
-        onAddMachine={addMachine}
-        onAddAccount={addAccount}
-        onMachines={openMachines}
-        onAccounts={openAccounts}
-        onStart={startNew}
-        onToggleSidebar={toggleSidebar}
-      />
-    );
-  } else if (view.kind === "new") {
-    main =
-      NewSession === undefined ? (
-        late(laterPages)
-      ) : (
-        <NewSession
-          key={spaceId ?? ""}
-          i18n={i18n}
-          store={store}
-          grants={mine}
-          away={away}
-          onCreated={(id) => go({ kind: "session", id })}
-          onCancel={() => go({ kind: "none" })}
-          onToggleSidebar={toggleSidebar}
-          accounts={hub.accounts}
-          now={clock}
-          onPast={openPast}
-          {...(spaces === undefined ? {} : { onMachines: openMachines })}
-        />
-      );
-  } else if (session !== null) {
-    const dockable = roomy && worktree !== null && session.readOnly !== true;
-    if (dockable && docked) {
-      const place = `${grantId}\u0000${session.cwd}`;
-      dock = (
-        <aside
-          className="changes-side"
-          aria-label={i18n.t("chat.session.changes")}
-          aria-busy={chatPanels.page === null || undefined}
-        >
-          {chatPanels.page === null ? null : (
-            <chatPanels.page.ChangesDock
-              key={place}
-              i18n={i18n}
-              port={worktree}
-              sessionId={session.id}
-              place={place}
-              kept={trees}
-              items={feed?.loaded === true ? feed.items : null}
-              asking={status === "waiting_answer"}
-              onClose={toggleDock}
-            />
-          )}
-        </aside>
+    }
+    if (shown.kind === "new") {
+      return (
+        firstSteps ??
+        (teamStart ? null : NewSession === undefined ? (
+          late(laterPages)
+        ) : (
+          <NewSession
+            key={spaceId ?? ""}
+            i18n={i18n}
+            store={store}
+            grants={mine}
+            away={away}
+            onCreated={(id) =>
+              go({ kind: "session", id }, { kept: true, instead: { kind: "new" }, focus: true })
+            }
+            onCancel={() => go({ kind: "none" })}
+            onToggleSidebar={toggleSidebar}
+            accounts={hub.accounts}
+            now={clock}
+            onPast={openPast}
+            {...(spaces === undefined ? {} : { onMachines: openMachines })}
+          />
+        ))
       );
     }
-    main = (
-      <ChatView
-        i18n={i18n}
-        session={session}
-        items={items}
-        {...(feed === undefined ? {} : { drafts: feed.drafts })}
-        {...(outgoing === undefined ? {} : { outgoing })}
-        offline={hub.status !== "live"}
-        away={away}
-        loaded={feed?.loaded ?? false}
-        older={older}
-        onLoadOlder={onLoadOlder}
-        newer={past === null ? "none" : past.loading.newer ? "loading" : "more"}
-        place={feed?.place ?? 0}
-        onLoadNewer={onLoadNewer}
-        onLeavePast={onLeavePast}
-        {...(feed?.target == null ? {} : { target: feed.target })}
-        onSend={onSend}
-        {...(drafts === undefined ? {} : { composerDrafts: drafts })}
-        {...(files === undefined ? {} : { files })}
-        fileDefault={settings.fileMode}
-        maxText={SEND_TEXT_LIMIT}
-        onInterrupt={onInterrupt}
-        onStopTask={onStopTask}
-        onBackground={onBackground}
-        onStop={onStop}
-        onTakeBack={onTakeBack}
-        onUntold={onUntold}
-        onAnswer={onAnswer}
-        onToggleSidebar={toggleSidebar}
-        onOptions={onOptions}
-        onRename={onRename}
-        onArchive={onArchive}
-        onUnread={onUnread}
-        onOutside={onOutside}
-        outside={
-          outsideSeen === undefined || chatPanels.page === null ? null : (
-            <chatPanels.page.OutsideCard
-              key={`outside ${currentId}`}
-              i18n={i18n}
-              seen={outsideSeen}
-              onTake={takeOutside}
-            />
-          )
-        }
-        links={links}
-        onFork={onFork}
-        onSendNow={onSendNow}
-        {...(asks === undefined ? {} : { mentions: asks, outputs: asks, onServers, onRewind })}
-        {...(worktree === null ? {} : { onChanges: dockable ? toggleDock : openChanges })}
-        {...(dockable ? { changesOpen: docked } : {})}
-        {...(fileActions === undefined ? {} : { fileActions })}
-        onFollow={onFollow}
-        onDelete={onDelete}
-        onAccount={onAccount}
-        chatWidth={settings.chatWidth}
-        sendKey={settings.sendKey}
-        ideas={settings.ideas === "on"}
-        {...(chatPanels.page === null
-          ? {}
-          : {
-              contextPanel: chatPanels.page.ContextPanel,
-              outputView: chatPanels.page.TaskOutputView,
-              fileMenu: chatPanels.page.FileMenu,
-              pictureView: chatPanels.page.PictureView,
-            })}
-        accountsLoaded={hub.accounts !== null}
-        onSettings={openSettings}
-        onFix={onFix}
-        {...(commands === undefined ? {} : { slashCommands: commands })}
-        onHubCommand={onHubCommand}
-      />
-    );
-  } else if (view.kind === "accounts") {
-    main =
-      AccountsPage === undefined ? (
+    if (shown.kind === "accounts") {
+      return AccountsPage === undefined ? (
         late(accountsPage)
       ) : (
         <AccountsPage
@@ -1608,37 +1122,143 @@ export function LiveApp({
           back={back}
         />
       );
-  } else if (view.kind === "session" && feed?.denied === true) {
-    main = (
-      <Notice
-        icon={<SearchX className="icon" />}
-        title={i18n.t("app.gone.title")}
-        body={i18n.t("app.gone.body")}
-        action={
-          <button type="button" className="btn btn-primary" onClick={startNew}>
-            <SquarePen className="icon-sm" />
-            {i18n.t("sidebar.new")}
-          </button>
-        }
+    }
+    return pick;
+  };
+  const session = summary ?? null;
+  const dockFor = (id: string): boolean =>
+    roomy && asks !== undefined && (hub.sessions.get(id) ?? hub.archived.get(id))?.readOnly !== true;
+  const dock =
+    session !== null && worktree !== null && docked && dockFor(session.id) ? (
+      <aside
+        className="changes-side"
+        aria-label={i18n.t("chat.session.changes")}
+        aria-busy={chatPanels.page === null || undefined}
+      >
+        {chatPanels.page === null ? null : (
+          <chatPanels.page.ChangesDock
+            key={`${session.grantId}\u0000${session.cwd}`}
+            i18n={i18n}
+            port={worktree}
+            sessionId={session.id}
+            place={`${session.grantId}\u0000${session.cwd}`}
+            kept={trees}
+            items={feed?.loaded === true ? feed.items : null}
+            asking={status === "waiting_answer"}
+            onClose={toggleDock}
+          />
+        )}
+      </aside>
+    ) : null;
+  const shell = useMemo<ChatShell>(
+    () => ({
+      i18n,
+      store,
+      said,
+      moves,
+      live,
+      away,
+      clock,
+      names,
+      settings,
+      grants,
+      spaces: spaceList,
+      panels: chatPanels.page,
+      places,
+      drafts,
+      files,
+      asks,
+      commands,
+      go,
+      fail,
+      refused,
+      unread,
+      withPage,
+      act,
+      openPanel,
+      openPast,
+      openMachinesFrom,
+      addAccount,
+      startNew,
+      toggleSidebar,
+      openSettings,
+    }),
+    [
+      i18n,
+      store,
+      live,
+      away,
+      clock,
+      names,
+      settings,
+      grants,
+      spaceList,
+      chatPanels.page,
+      places,
+      drafts,
+      files,
+      asks,
+      commands,
+      go,
+      fail,
+      refused,
+      unread,
+      withPage,
+      act,
+      openPanel,
+      openPast,
+      openMachinesFrom,
+      addAccount,
+      startNew,
+      toggleSidebar,
+      openSettings,
+    ],
+  );
+  const body = (tab: Tab, groupId: string): ReactNode =>
+    tab.view.kind === "session" ? (
+      <ChatPane
+        shell={shell}
+        sessionId={tab.view.id}
+        here={here.has(tab.view.id)}
+        dock={!dockFor(tab.view.id) ? null : groupId === desk.active ? dockOn : dockOff}
       />
+    ) : (
+      page(tab.view)
     );
-  } else if (view.kind !== "session" && hub.sidebarLoaded && spacesKnown && anySession) {
-    main = (
-      <Notice
-        icon={<MessageSquare className="icon" />}
-        title={i18n.t("app.pick.title")}
-        body={i18n.t("app.pick.body")}
-        action={
-          <button type="button" className="btn btn-outline" onClick={() => go({ kind: "new" })}>
-            <SquarePen className="icon-sm" />
-            {i18n.t("sidebar.new")}
-          </button>
-        }
-      />
-    );
-  } else {
-    main = null;
-  }
+  const start =
+    invite ?? (tabsOf(desk).length < 2 && (view.kind === "none" || view.kind === "new") ? firstSteps : null);
+  const tabRows = useMemo(
+    () =>
+      new Map(
+        sideRows(
+          tabsOf(desk).flatMap(({ view: open }) =>
+            open.kind === "session" ? (hub.sessions.get(open.id) ?? hub.archived.get(open.id) ?? []) : [],
+          ),
+          untitled,
+          settling,
+        ).map((row) => [row.id, row]),
+      ),
+    [desk, hub.sessions, hub.archived, untitled, settling],
+  );
+  const main = (
+    <DeskView
+      acts={deskActs}
+      onActive={onActive}
+      onKeep={keep}
+      i18n={i18n}
+      box={deskBox}
+      layout={start === null ? layout : { panes: [], splits: [], bars: false }}
+      active={desk.active}
+      narrow={room.narrow}
+      rows={tabRows}
+      attended={here}
+      tools={tools}
+      carrier={carrier}
+      body={body}
+    >
+      {start ?? pick}
+    </DeskView>
+  );
 
   const chatting = view.kind === "session" && session !== null;
   const onItsWay = awaiting && view.kind === "session" && !listReady && feed?.denied !== true;
@@ -1652,7 +1272,7 @@ export function LiveApp({
         pending={spaces !== undefined && spaceList === null}
         onPrefetch={prefetchSession}
         currentId={currentId}
-        attendedId={attendedId}
+        attended={here}
         live={hub.status === "live"}
         now={clock}
         scope={spaceId}
@@ -1667,6 +1287,9 @@ export function LiveApp({
         finder={finder}
         searchAsked={searchAsked}
         onSelect={selectSession}
+        onKeep={keepSession}
+        {...(small || deskActs === null ? {} : { onBeside: deskActs.onBeside })}
+        carrier={carrier}
         onNew={startNew}
         onNewIn={startIn}
         {...(acts === null ? {} : { actions: acts.actions })}
@@ -1765,7 +1388,7 @@ export function LiveApp({
           said={panel.said}
           onClose={closePanel}
           onDone={closePanel}
-          onFork={() => void onFork({ messageId: panel.messageId })}
+          onFork={panel.onFork}
         />
       )}
       {tuning && SettingsDialog !== undefined ? (

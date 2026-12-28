@@ -1,6 +1,9 @@
-import { type I18n, Tip } from "@apex-hub/web-kit";
-import { CircleCheck, KeyRound, PanelLeft, Plus, Server, SquarePen } from "lucide-react";
+import type { Account, GrantSummary } from "@apex-hub/protocol";
+import { isRefusedAccount } from "@apex-hub/web-accounts";
+import type { I18n } from "@apex-hub/web-kit";
+import { CircleCheck, KeyRound, Plus, Server, SquarePen } from "lucide-react";
 import type { ReactNode } from "react";
+import { PlainTop } from "./plain-top";
 
 export interface StepMachine {
   readonly name: string;
@@ -10,6 +13,25 @@ export interface StepMachine {
 export interface StepAccount {
   readonly name: string;
   readonly works: boolean;
+}
+
+const NO_CLAUDE: ReadonlySet<string | undefined> = new Set(["claude_missing", "claude_too_old"]);
+
+export function stepMachine(grants: readonly GrantSummary[]): StepMachine | null {
+  const lacking = grants.find((grant) => NO_CLAUDE.has(grant.problem?.problem));
+  const shown = grants.find((grant) => grant.problem === undefined) ?? lacking ?? grants[0];
+  return shown === undefined
+    ? null
+    : {
+        name: shown.machineName,
+        state: shown.problem === undefined ? "ready" : shown === lacking ? "noClaude" : "away",
+      };
+}
+
+export function stepAccount(accounts: readonly Account[] | undefined): StepAccount | null {
+  const good = accounts?.find((account) => !isRefusedAccount(account));
+  const shown = good ?? accounts?.[0];
+  return shown === undefined ? null : { name: shown.label, works: good !== undefined };
 }
 
 export interface FirstStepsProps {
@@ -22,39 +44,6 @@ export interface FirstStepsProps {
   readonly onAccounts: () => void;
   readonly onStart: () => void;
   readonly onToggleSidebar?: () => void;
-}
-
-export function PlainTop({
-  i18n,
-  title,
-  onToggleSidebar,
-}: {
-  readonly i18n: I18n;
-  readonly title: string;
-  readonly onToggleSidebar?: (() => void) | undefined;
-}) {
-  return (
-    <header className="topbar">
-      {onToggleSidebar === undefined ? null : (
-        <>
-          <Tip label={i18n.t("app.new.menu")}>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              aria-label={i18n.t("app.new.menu")}
-              onClick={onToggleSidebar}
-            >
-              <PanelLeft className="icon" />
-            </button>
-          </Tip>
-          <span className="topbar-sep" />
-        </>
-      )}
-      <div className="topbar-main">
-        <h1 className="topbar-title">{title}</h1>
-      </div>
-    </header>
-  );
 }
 
 function Step({

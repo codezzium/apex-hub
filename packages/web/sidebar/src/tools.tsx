@@ -3,6 +3,7 @@ import { type I18n, MenuAt, type MenuItem, type MenuSection } from "@apex-hub/we
 import {
   Archive,
   ArchiveRestore,
+  Columns2,
   Copy,
   FolderDown,
   History,
@@ -20,7 +21,7 @@ import type { SidebarSession } from "./rows";
 import { relativeTime } from "./sidebar";
 import { DEFAULT_VIEW, hides, isDefault, LAYOUTS, type ListView, type SidebarGroup, SORTS } from "./view";
 
-export { orderAfter, watchGestures } from "./gestures";
+export { orderAfter, type RowCarrier, watchGestures } from "./gestures";
 
 export interface SidebarActions {
   readonly pin: (sessionId: string, pin: "all" | "folder" | null) => void;
@@ -179,6 +180,7 @@ function rowSections(
   { id, pin, unread, archived }: SidebarSession,
   actions: SidebarActions,
   onRename: (sessionId: string) => void,
+  onBeside: ((sessionId: string) => void) | undefined,
 ): MenuSection[] {
   const item = (key: string, icon: ReactNode, onSelect: () => void): MenuItem => ({
     key,
@@ -187,6 +189,14 @@ function rowSections(
     onSelect,
   });
   return [
+    ...(onBeside === undefined
+      ? []
+      : [
+          {
+            key: "open",
+            items: [item("beside", <Columns2 className="icon-sm" />, () => onBeside(id))],
+          },
+        ]),
     {
       key: "pin",
       items: [
@@ -293,6 +303,7 @@ export function SideMenu({
   searching,
   actions,
   onNewIn,
+  onBeside,
   onRename,
   onClose,
 }: {
@@ -303,6 +314,7 @@ export function SideMenu({
   readonly searching: boolean;
   readonly actions: SidebarActions;
   readonly onNewIn?: ((group: SidebarGroup) => void) | undefined;
+  readonly onBeside?: ((sessionId: string) => void) | undefined;
   readonly onRename: (sessionId: string) => void;
   readonly onClose: () => void;
 }) {
@@ -311,7 +323,7 @@ export function SideMenu({
       anchor={anchor}
       sections={
         target.kind === "row"
-          ? rowSections(i18n, target.session, actions, onRename)
+          ? rowSections(i18n, target.session, actions, onRename, onBeside)
           : folderSections(i18n, target.group, searching || hides(view), actions, onNewIn)
       }
       onClose={onClose}

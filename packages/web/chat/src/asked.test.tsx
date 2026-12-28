@@ -7,6 +7,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { answersTo, isLongPlan, isTooLong } from "./answers";
 import { type ChatSession, ChatView, type ChatViewProps } from "./chat-view";
+import { FormCard } from "./form-card";
 import { type AnswerDetail, noticeLabel } from "./rows";
 import { CHAT_STRINGS } from "./strings";
 
@@ -150,6 +151,7 @@ function show(props: Pick<ChatViewProps, "session" | "items"> & Partial<ChatView
   act(() =>
     root?.render(
       <ChatView
+        formCard={FormCard}
         i18n={tr}
         loaded={true}
         older="none"

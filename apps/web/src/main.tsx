@@ -7,9 +7,8 @@ import "@apex-hub/web-spaces/styles.css";
 import "@apex-hub/web-admin/styles.css";
 import "./app.css";
 import { ACCOUNTS_STRINGS } from "@apex-hub/web-accounts";
-import { adminApi } from "@apex-hub/web-admin";
 import { createFiles } from "@apex-hub/web-chat";
-import { createI18n, type I18n, LOCALES, pickLocale, TooltipProvider } from "@apex-hub/web-kit";
+import { createI18n, type I18n, isSmall, LOCALES, pickLocale, TooltipProvider } from "@apex-hub/web-kit";
 import { SIDEBAR_STRINGS } from "@apex-hub/web-sidebar";
 import { SPACES_STRINGS } from "@apex-hub/web-spaces";
 import { createHubStore } from "@apex-hub/web-store";
@@ -22,20 +21,22 @@ import { bootWeb, loadActiveModules } from "./boot";
 import { claudeAsks } from "./claude-asks";
 import { commandsSource } from "./commands";
 import { awayReason, watchConnection } from "./connection";
+import { tabsOf } from "./desk";
 import { browserDrafts } from "./drafts";
 import { trackFocus } from "./focus";
 import { browserFiles } from "./kept-files";
-import { loadSignIn, loadWords } from "./late";
+import { DESK_TOOLS, loadSignIn, loadWords } from "./late";
 import { LiveApp } from "./live-app";
 import { browserAppearance, readLook } from "./look";
 import { webModules } from "./modules";
 import { browserOutbox, sendOnLeave } from "./outbox";
-import { browserPrefs } from "./prefs";
+import { browserPrefs, type LayoutPrefs } from "./prefs";
 import { comeBack } from "./returned";
 import { settingsSource } from "./settings";
 import { spacesSource } from "./spaces";
 import { APP_STRINGS } from "./strings";
 import { browserUploads, guardDrops } from "./uploads";
+import { keptDesks } from "./use-desk";
 import { loadLanguage, warmLanguage } from "./words";
 
 const container = document.getElementById("root");
@@ -71,7 +72,7 @@ function nextFrame(flush: () => void): void {
 const SIGNED_OUT_KEY = "apex.signedOut.v1";
 const BOOT_RETRY_MS = 4000;
 
-function startLive(i18n: I18n, root: Root, me: Me, api: AuthApi): void {
+function startLive(i18n: I18n, root: Root, me: Me, api: AuthApi, prefs: LayoutPrefs): void {
   const reload = (): void => location.reload();
   let leaving = false;
   const signedOut = (): void => {
@@ -155,13 +156,13 @@ function startLive(i18n: I18n, root: Root, me: Me, api: AuthApi): void {
           store={store}
           signed={{ me, api: own, onSignedOut: reload }}
           connection={connection}
-          prefs={browserPrefs(localStorage)}
+          prefs={prefs}
           drafts={drafts}
           files={files}
           spaces={spacesSource(sync, () => crypto.randomUUID())}
           settings={settingsSource(sync, () => crypto.randomUUID())}
           appearance={appearance}
-          admin={adminApi((input, init) => fetch(input, init))}
+          admin={({ adminApi }) => adminApi((input, init) => fetch(input, init))}
           commands={commandsSource(sync, () => crypto.randomUUID())}
           asks={claudeAsks(sync, () => crypto.randomUUID())}
         />
@@ -182,6 +183,7 @@ async function boot(root: Root): Promise<void> {
   const i18n = addStrings(web.i18n);
   const words = loadLanguage(i18n, i18n.locale);
   words.catch(() => undefined);
+  const tools = isSmall() ? null : DESK_TOOLS.load(i18n).catch(() => undefined);
   const api = authApi((input, init) => fetch(input, init));
   if (location.pathname === "/setup") {
     const { SetupPage, isPlainHttp } = await loadSignIn(i18n);
@@ -200,8 +202,10 @@ async function boot(root: Root): Promise<void> {
   }
   const me = await api.state();
   if (me !== null) {
-    await words;
-    startLive(i18n, root, me, api);
+    const prefs = browserPrefs(localStorage, { userId: me.id, window: sessionStorage });
+    const tabbed = Object.values(keptDesks(prefs).all).some((desk) => tabsOf(desk).length > 1);
+    await Promise.all([words, tabbed && !isSmall() ? tools : null]);
+    startLive(i18n, root, me, api, prefs);
     return;
   }
   const [first, { FirstRunPage, SignInPage, isPlainHttp }] = await Promise.all([

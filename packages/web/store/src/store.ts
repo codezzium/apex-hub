@@ -177,7 +177,7 @@ export interface HubStore {
   getSnapshot(): HubSnapshot;
   subscribe(listener: () => void): () => void;
   open(sessionId: string): void;
-  show(sessionId: string | null): void;
+  show(sessionIds: readonly string[]): void;
   loadOlder(sessionId: string): Promise<void>;
   loadNewer(sessionId: string): Promise<void>;
   goTo(sessionId: string, to: FeedTarget, wanted?: () => boolean): Promise<void>;
@@ -287,7 +287,7 @@ function emptyFeed(sessionId: string): Feed {
 export function createHubStore(options: StoreOptions): HubStore {
   const { sync } = options;
   const schedule = options.schedule ?? queueMicrotask;
-  const keep = Math.max(1, options.keep ?? 4);
+  const keep = Math.max(1, options.keep ?? 8);
   const keepBytes = options.keepBytes ?? 2_000_000;
   const draftMs = options.draftMs ?? 0;
   const pendingDrafts = new Map<string, Map<string, string>>();
@@ -295,7 +295,7 @@ export function createHubStore(options: StoreOptions): HubStore {
   const pageSize = options.pageSize ?? 150;
   const listeners = new Set<() => void>();
   const live = new Map<string, Live>();
-  let shown: string | null = null;
+  let shown: readonly string[] = [];
   let sessions: ReadonlyMap<string, SessionSummary> = new Map();
   let feeds: ReadonlyMap<string, Feed> = new Map();
   let sidebarLoaded = false;
@@ -432,7 +432,7 @@ export function createHubStore(options: StoreOptions): HubStore {
   const warmBytes = (current: string): number => {
     let bytes = 0;
     for (const sessionId of live.keys()) {
-      if (sessionId !== current && sessionId !== shown) {
+      if (sessionId !== current && !shown.includes(sessionId)) {
         const feed = feeds.get(sessionId);
         for (const item of [...(feed?.items ?? []), ...(feed?.past?.items ?? [])]) {
           bytes += item.payload.length;
@@ -903,7 +903,7 @@ export function createHubStore(options: StoreOptions): HubStore {
 
   const trim = (opened: string): void => {
     while (live.size > keep || (live.size > 1 && warmBytes(opened) > keepBytes)) {
-      const oldest = [...live.keys()].find((id) => id !== opened && id !== shown);
+      const oldest = [...live.keys()].find((id) => id !== opened && !shown.includes(id));
       if (oldest === undefined) {
         return;
       }
@@ -934,14 +934,19 @@ export function createHubStore(options: StoreOptions): HubStore {
       return () => listeners.delete(listener);
     },
     open,
-    show(sessionId) {
-      if (shown !== null && shown !== sessionId) {
-        leavePast(shown);
+    show(sessionIds) {
+      for (const before of shown) {
+        if (!sessionIds.includes(before)) {
+          leavePast(before);
+        }
       }
-      shown = sessionId;
-      if (sessionId !== null) {
+      shown = sessionIds;
+      for (const sessionId of sessionIds) {
         open(sessionId);
-        trim(sessionId);
+      }
+      const last = sessionIds.at(-1);
+      if (last !== undefined) {
+        trim(last);
       }
     },
     loadNewer: (sessionId) => loadPast(sessionId, "newer"),

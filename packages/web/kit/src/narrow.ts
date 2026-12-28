@@ -1,10 +1,13 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 
 const NARROW = "(max-width: 46rem)";
-const ROOMY = "(min-width: 76rem)";
 
+export const NarrowPane = createContext(false);
+
+const SHORT = "(max-height: 30rem)";
+
+export const isSmall = (): boolean => isNarrow() || matchMedia(SHORT).matches;
 export const isNarrow = (): boolean => matchMedia(NARROW).matches;
-const isRoomy = (): boolean => matchMedia(ROOMY).matches;
 
 const watching =
   (media: string) =>
@@ -14,7 +17,17 @@ const watching =
     return () => query.removeEventListener("change", changed);
   };
 const watchNarrow = watching(NARROW);
-const watchRoomy = watching(ROOMY);
+const watchSmall = watching(`${NARROW}, ${SHORT}`);
 
-export const useNarrow = (): boolean => useSyncExternalStore(watchNarrow, isNarrow);
-export const useRoomy = (): boolean => useSyncExternalStore(watchRoomy, isRoomy);
+export const useSmall = (): boolean => useSyncExternalStore(watchSmall, isSmall);
+
+export function useNarrow(): boolean {
+  const pane = useContext(NarrowPane);
+  return useSyncExternalStore(watchNarrow, isNarrow) || pane;
+}
+
+export function useWiderThan(rem: number): boolean {
+  const media = `(min-width: ${rem}rem)`;
+  const watch = useMemo(() => watching(media), [media]);
+  return useSyncExternalStore(watch, () => matchMedia(media).matches);
+}

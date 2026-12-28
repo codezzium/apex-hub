@@ -1,74 +1,8 @@
-import type { FileMode } from "@apex-hub/protocol";
-import { type I18n, Popover, Tip } from "@apex-hub/web-kit";
-import {
-  Check,
-  CodeXml,
-  Dumbbell,
-  FolderDown,
-  Hand,
-  type LucideIcon,
-  NotebookPen,
-  Rocket,
-  Zap,
-} from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef } from "react";
-import {
-  type ChatOptions,
-  currentModel,
-  effortLabel,
-  MODE_CHOICES,
-  type ModelState,
-  nextMode,
-} from "./options";
-
-export interface ModeState extends ModelState {
-  readonly permissionMode: string;
-  readonly effort: string | null;
-  readonly appliedEffort: string | null;
-  readonly ultracode: boolean;
-  readonly ultracodeAvailable: boolean | null;
-  readonly fileMode: FileMode | null;
-}
-
-const MODE_ICONS: Readonly<Record<string, LucideIcon>> = {
-  default: Hand,
-  acceptEdits: CodeXml,
-  plan: NotebookPen,
-  auto: Zap,
-};
-
-export function ModeIcon({
-  mode,
-  className = "icon-sm",
-}: {
-  readonly mode: string;
-  readonly className?: string;
-}) {
-  const Icon = MODE_ICONS[mode] ?? Hand;
-  return <Icon className={className} />;
-}
-
-const WANTED_MS = 3000;
-
-export function useWanted(actual: string | null, scope: string) {
-  const wanted = useRef<{ readonly scope: string; readonly value: string; readonly at: number } | null>(null);
-  useEffect(() => {
-    if (wanted.current?.value === actual) {
-      wanted.current = null;
-    }
-  }, [actual]);
-  return {
-    get: (): string | null => {
-      const last = wanted.current;
-      return last !== null && last.scope === scope && performance.now() - last.at < WANTED_MS
-        ? last.value
-        : actual;
-    },
-    set: (value: string): void => {
-      wanted.current = { scope, value, at: performance.now() };
-    },
-  };
-}
+import { type I18n, Tip } from "@apex-hub/web-kit";
+import { Check, Dumbbell, FolderDown, Rocket } from "lucide-react";
+import { type KeyboardEvent, useId } from "react";
+import { ModeIcon, type ModePanelProps, useWanted } from "./mode-pill";
+import { type ChatOptions, currentModel, effortLabel, MODE_CHOICES } from "./options";
 
 function stepOf(key: string): number {
   if (key === "ArrowRight" || key === "ArrowUp") {
@@ -160,148 +94,113 @@ function EffortRow({
   );
 }
 
-export function ModePill({
-  i18n,
-  session,
-  fileDefault,
-  onOptions,
-}: {
-  readonly i18n: I18n;
-  readonly session: ModeState;
-  readonly fileDefault?: FileMode | undefined;
-  readonly onOptions: (options: ChatOptions) => void;
-}) {
+export function ModePanel({ i18n, session, fileDefault, onOptions, onClose }: ModePanelProps) {
   const mode = session.permissionMode;
-  const name = i18n.t(`chat.mode.${mode}`);
-  const model = currentModel(session);
-  const levels = model?.efforts ?? [];
+  const levels = currentModel(session)?.efforts ?? [];
   const effort = session.effort ?? session.appliedEffort;
   const shown =
     effort === null || levels.length === 0 || levels.includes(effort) ? levels : [...levels, effort];
-  const wantedMode = useWanted(mode, "mode");
   const wantedUltracode = useWanted(session.ultracode ? "on" : "off", "ultracode");
   const fileMode = session.fileMode ?? fileDefault ?? "folder";
   const wantedFiles = useWanted(fileMode, "files");
   const filesId = useId();
-  const onKey = (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-      event.preventDefault();
-      const next = nextMode(wantedMode.get() ?? mode);
-      wantedMode.set(next);
-      onOptions({ permissionMode: next });
-    }
-  };
   return (
-    <Popover
-      onKey={onKey}
-      className="pill"
-      panelClassName="menu mode-panel"
-      label={i18n.t("chat.mode.title")}
-      title={i18n.t("chat.mode.pill", { mode: name })}
-      side="top"
-      align="end"
-      panel={(close) => (
-        <>
-          <header className="mode-h">
-            <span>{i18n.t("chat.mode.title")}</span>
-            <span className="mode-keys">
-              <kbd className="kbd">⇧</kbd> + <kbd className="kbd">tab</kbd> {i18n.t("chat.mode.switch")}
+    <>
+      <header className="mode-h">
+        <span>{i18n.t("chat.mode.title")}</span>
+        <span className="mode-keys">
+          <kbd className="kbd">⇧</kbd> + <kbd className="kbd">tab</kbd> {i18n.t("chat.mode.switch")}
+        </span>
+      </header>
+      <div className="mode-list" role="menu" aria-label={i18n.t("chat.mode.title")}>
+        {MODE_CHOICES.map((choice) => (
+          <button
+            key={choice}
+            type="button"
+            role="menuitemradio"
+            className="mode-item"
+            aria-checked={choice === mode}
+            tabIndex={choice === mode ? 0 : -1}
+            onClick={() => {
+              if (choice !== mode) {
+                onOptions({ permissionMode: choice });
+              }
+              onClose();
+            }}
+            onKeyDown={(event) => {
+              const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+              if (step === 0) {
+                return;
+              }
+              event.preventDefault();
+              const items = [
+                ...(event.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".mode-item") ?? []),
+              ];
+              const at = items.indexOf(event.currentTarget);
+              items[(at + step + items.length) % items.length]?.focus();
+            }}
+          >
+            <ModeIcon mode={choice} className="icon-sm mode-icon" />
+            <span className="mode-text">
+              <span className="mode-label">{i18n.t(`chat.mode.${choice}`)}</span>
+              <span className="mode-desc">{i18n.t(`chat.mode.about.${choice}`)}</span>
             </span>
-          </header>
-          <div className="mode-list" role="menu" aria-label={i18n.t("chat.mode.title")}>
-            {MODE_CHOICES.map((choice) => (
-              <button
-                key={choice}
-                type="button"
-                role="menuitemradio"
-                className="mode-item"
-                aria-checked={choice === mode}
-                tabIndex={choice === mode ? 0 : -1}
-                onClick={() => {
-                  if (choice !== mode) {
-                    onOptions({ permissionMode: choice });
-                  }
-                  close(true);
-                }}
-                onKeyDown={(event) => {
-                  const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-                  if (step === 0) {
-                    return;
-                  }
-                  event.preventDefault();
-                  const items = [
-                    ...(event.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".mode-item") ?? []),
-                  ];
-                  const at = items.indexOf(event.currentTarget);
-                  items[(at + step + items.length) % items.length]?.focus();
-                }}
-              >
-                <ModeIcon mode={choice} className="icon-sm mode-icon" />
-                <span className="mode-text">
-                  <span className="mode-label">{i18n.t(`chat.mode.${choice}`)}</span>
-                  <span className="mode-desc">{i18n.t(`chat.mode.about.${choice}`)}</span>
-                </span>
-                <Check className="icon-sm mode-check" />
-              </button>
-            ))}
-          </div>
-          <hr className="mode-sep" />
-          {shown.length === 0 ? null : (
-            <EffortRow i18n={i18n} levels={shown} effort={effort} onOptions={onOptions} />
-          )}
-          {session.ultracodeAvailable === true ? (
-            <Tip label={i18n.t("chat.ultracode.hint")}>
-              <button
-                type="button"
-                role="switch"
-                className="mode-row mode-switch"
-                aria-checked={session.ultracode}
-                onClick={() => {
-                  const next = wantedUltracode.get() !== "on";
-                  wantedUltracode.set(next ? "on" : "off");
-                  onOptions({ ultracode: next });
-                }}
-              >
-                <Rocket className="icon-sm mode-icon" />
-                <span className="mode-row-label">Ultracode</span>
-                <span className="switch-ui" aria-hidden="true" />
-              </button>
-            </Tip>
-          ) : null}
-          {fileDefault === undefined ? null : (
-            <Tip label={i18n.t("chat.files.hint")}>
-              <button
-                type="button"
-                role="switch"
-                className="mode-row mode-switch"
-                aria-checked={fileMode === "folder"}
-                aria-labelledby={`${filesId}-name`}
-                aria-describedby={`${filesId}-hint`}
-                onClick={() => {
-                  const next = wantedFiles.get() === "folder" ? "message" : "folder";
-                  wantedFiles.set(next);
-                  onOptions({ fileMode: next === fileDefault ? null : next });
-                }}
-              >
-                <FolderDown className="icon-sm mode-icon" />
-                <span className="mode-text">
-                  <span className="mode-row-label" id={`${filesId}-name`}>
-                    {i18n.t("chat.files.toFolder")}
-                  </span>
-                  <span className="mode-desc mode-touch">{i18n.t("chat.files.session")}</span>
-                </span>
-                <span id={`${filesId}-hint`} hidden>
-                  {i18n.t("chat.files.hint")}
-                </span>
-                <span className="switch-ui" aria-hidden="true" />
-              </button>
-            </Tip>
-          )}
-        </>
+            <Check className="icon-sm mode-check" />
+          </button>
+        ))}
+      </div>
+      <hr className="mode-sep" />
+      {shown.length === 0 ? null : (
+        <EffortRow i18n={i18n} levels={shown} effort={effort} onOptions={onOptions} />
       )}
-    >
-      <ModeIcon mode={mode} />
-      <span className="pill-label">{name}</span>
-    </Popover>
+      {session.ultracodeAvailable === true ? (
+        <Tip label={i18n.t("chat.ultracode.hint")}>
+          <button
+            type="button"
+            role="switch"
+            className="mode-row mode-switch"
+            aria-checked={session.ultracode}
+            onClick={() => {
+              const next = wantedUltracode.get() !== "on";
+              wantedUltracode.set(next ? "on" : "off");
+              onOptions({ ultracode: next });
+            }}
+          >
+            <Rocket className="icon-sm mode-icon" />
+            <span className="mode-row-label">Ultracode</span>
+            <span className="switch-ui" aria-hidden="true" />
+          </button>
+        </Tip>
+      ) : null}
+      {fileDefault === undefined ? null : (
+        <Tip label={i18n.t("chat.files.hint")}>
+          <button
+            type="button"
+            role="switch"
+            className="mode-row mode-switch"
+            aria-checked={fileMode === "folder"}
+            aria-labelledby={`${filesId}-name`}
+            aria-describedby={`${filesId}-hint`}
+            onClick={() => {
+              const next = wantedFiles.get() === "folder" ? "message" : "folder";
+              wantedFiles.set(next);
+              onOptions({ fileMode: next === fileDefault ? null : next });
+            }}
+          >
+            <FolderDown className="icon-sm mode-icon" />
+            <span className="mode-text">
+              <span className="mode-row-label" id={`${filesId}-name`}>
+                {i18n.t("chat.files.toFolder")}
+              </span>
+              <span className="mode-desc mode-touch">{i18n.t("chat.files.session")}</span>
+            </span>
+            <span id={`${filesId}-hint`} hidden>
+              {i18n.t("chat.files.hint")}
+            </span>
+            <span className="switch-ui" aria-hidden="true" />
+          </button>
+        </Tip>
+      )}
+    </>
   );
 }

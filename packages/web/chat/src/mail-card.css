@@ -11,7 +11,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 30rem) {
+@container pane (max-width: 30rem) {
   .ev-mail .mail-word {
     position: absolute;
     width: 1px;

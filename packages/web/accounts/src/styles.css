@@ -774,7 +774,7 @@
   }
 }
 
-@media (max-width: 767px) {
+@container pane (max-width: 767px) {
   .acc-main {
     gap: 1rem;
     padding: 1rem 1rem 2.5rem;

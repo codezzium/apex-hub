@@ -13,6 +13,13 @@ export interface LayoutPrefs {
   setView(view: ListView): void;
   order(): ListOrder;
   setOrder(order: ListOrder): void;
+  desks(): { readonly at: string; readonly all: Readonly<Record<string, unknown>> };
+  setDesks(desks: string): void;
+}
+
+export interface OwnDesk {
+  readonly userId: string;
+  readonly window: Pick<Storage, "getItem" | "setItem">;
 }
 
 const SIDEBAR_KEY = "apex.sidebar.v1";
@@ -22,29 +29,33 @@ const ORDER_KEY = "apex.sidebar.order.v1";
 const OPENED_KEY = "apex.sidebar.opened.v1";
 const GROUPS_KEY = "apex.groups.v1";
 const SPACE_KEY = "apex.space.v1";
+const DESK_KEY = "apex.desk.v1";
 const GROUP_LIMIT = 200;
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 
-export function browserPrefs(storage: Pick<Storage, "getItem" | "setItem">): LayoutPrefs {
-  const read = (key: string): string | null => {
+export function browserPrefs(
+  storage: Pick<Storage, "getItem" | "setItem">,
+  own: OwnDesk | null = null,
+): LayoutPrefs {
+  const read = (key: string, from = storage): string | null => {
     try {
-      return storage.getItem(key);
+      return from.getItem(key);
     } catch {
       return null;
     }
   };
-  const write = (key: string, value: string): void => {
+  const write = (key: string, value: string, to = storage): void => {
     try {
-      storage.setItem(key, value);
+      to.setItem(key, value);
     } catch {
       return;
     }
   };
-  const json = (key: string): unknown => {
+  const json = (key: string, from = storage): unknown => {
     try {
-      return JSON.parse(read(key) ?? "null");
+      return JSON.parse(read(key, from) ?? "null");
     } catch {
       return null;
     }
@@ -100,15 +111,35 @@ export function browserPrefs(storage: Pick<Storage, "getItem" | "setItem">): Lay
     setOrder(order) {
       write(ORDER_KEY, JSON.stringify(order));
     },
+    desks() {
+      const key = `${DESK_KEY}:${own?.userId}`;
+      const kept = own === null ? null : (json(key, own.window) ?? json(key));
+      const part = (name: string): unknown =>
+        typeof kept === "object" && kept !== null ? Reflect.get(kept, name) : null;
+      const at = part("at");
+      const all = part("all");
+      return {
+        at: typeof at === "string" ? at : "",
+        all: typeof all === "object" && all !== null ? { ...all } : {},
+      };
+    },
+    setDesks(desks) {
+      if (own !== null) {
+        const key = `${DESK_KEY}:${own.userId}`;
+        write(key, desks, own.window);
+        write(key, desks);
+      }
+    },
   };
 }
 
 export function memoryPrefs(): LayoutPrefs {
   const values = new Map<string, string>();
-  return browserPrefs({
-    getItem: (key) => values.get(key) ?? null,
-    setItem: (key, value) => {
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
       values.set(key, value);
     },
-  });
+  };
+  return browserPrefs(storage, { userId: "", window: storage });
 }
