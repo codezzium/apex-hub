@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rowWindow } from "./row-window";
+import { anchoredTop, rowWindow } from "./row-window";
 
 const sizes = (count: number, size = 100): number[] => Array.from({ length: count }, () => size);
 
@@ -72,5 +72,33 @@ describe("rowWindow", () => {
     expect(
       rowWindow({ sizes: sizes(3), top: 10_000, viewport: 400, stuck: false, overscan: 400, fallback: 40 }),
     ).toEqual({ start: 2, end: 3, before: 200, after: 0 });
+  });
+});
+
+describe("anchoredTop", () => {
+  const rows = ["a", "b", "c"].map((key) => ({ key }));
+
+  test("is where the held row stands, less the part of it that is above the view", () => {
+    expect(anchoredTop(rows, [100, 200, 300], { key: "b", offset: -50 })).toBe(150);
+    expect(anchoredTop(rows, [100, 200, 300], { key: "b", offset: 30 })).toBe(70);
+    expect(anchoredTop(rows, [100, 200, 300], { key: "a", offset: 30 })).toBe(0);
+    expect(anchoredTop(rows, [100, 200, 300], { key: "gone", offset: 0 })).toBeNull();
+    expect(anchoredTop(rows, [100, 200, 300], null)).toBeNull();
+  });
+
+  test("a tall row whose height is only guessed stays mounted while it is held", () => {
+    const many = Array.from({ length: 40 }, (_, index) => ({ key: String(index) }));
+    const guessed = sizes(40, 96);
+    const top = anchoredTop(many, guessed, { key: "10", offset: -1075 });
+    expect(top).toBe(11 * 96);
+    const window = rowWindow({
+      sizes: guessed,
+      top: top ?? 0,
+      viewport: 500,
+      stuck: false,
+      overscan: 600,
+      fallback: 40,
+    });
+    expect(window.start).toBeLessThanOrEqual(10);
   });
 });

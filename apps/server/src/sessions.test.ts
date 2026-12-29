@@ -3,7 +3,7 @@ import { SshError } from "@apex-hub/machine-ssh";
 import { stubTransport } from "@apex-hub/machine-ssh/testing";
 import { SEND_TEXT_LIMIT } from "@apex-hub/protocol";
 import { FLEET } from "@apex-hub/server-fleet";
-import { JOURNAL } from "@apex-hub/server-journal";
+import { type EventInput, JOURNAL } from "@apex-hub/server-journal";
 import { PROJECTIONS } from "@apex-hub/server-projections";
 import { RUNS } from "@apex-hub/server-runs";
 import { MemoryHost } from "@apex-hub/server-runs/testing";
@@ -737,6 +737,7 @@ describe("sessions through the op API", () => {
     for (const [name, args] of [
       ["sessions.get", { sessionId: session.id }],
       ["sessions.window", { sessionId: session.id }],
+      ["sessions.promptAbove", { sessionId: session.id, before: 9 }],
     ] as const) {
       expect((await op(hub, mert.id, name, args)).status).toBe(404);
     }
@@ -781,6 +782,67 @@ describe("sessions through the op API", () => {
     expect(last.olderSeq).not.toBeNull();
     const before = await window(hub, ayse.id, session.id, 150, last.olderSeq ?? 1);
     expect([...before.items, ...last.items].map((i) => i.seq)).toEqual(all.items.map((i) => i.seq));
+  });
+
+  test("the message above a point is the last one that Claude has read", async () => {
+    const w = await world();
+    const hub = await boot(w);
+    const { ayse, ayseGrant } = await people(hub);
+    const { id } = await data<SessionView>(
+      hub,
+      ayse.id,
+      "sessions.create",
+      { grantId: ayseGrant.id, cwd: "~" },
+      uuid(),
+    );
+    const journal = hub.service(JOURNAL);
+    const line = (kind: string, payload: object, more: Partial<EventInput> = {}): number =>
+      journal.append(id, [
+        {
+          runId: null,
+          stream: "hub",
+          offFrom: null,
+          offTo: null,
+          kind,
+          subtype: null,
+          lane: "main",
+          visible: false,
+          opId: null,
+          payload: JSON.stringify(payload),
+          ...more,
+        },
+      ]).toSeq;
+    const ask = (text: string, opId: string): number =>
+      line(
+        "user_input",
+        { type: "user", message: { role: "user", content: [{ type: "text", text }] } },
+        { visible: true, opId },
+      );
+    const moved = (opId: string, state: string): number =>
+      line("command_lifecycle", { type: "command_lifecycle", command_uuid: opId, state });
+    const above = async (before: number) =>
+      (
+        await data<{ prompt: { seq: number; text: string } | null }>(hub, ayse.id, "sessions.promptAbove", {
+          sessionId: id,
+          before,
+        })
+      ).prompt;
+    const read = ask("r".repeat(3000), "read");
+    moved("read", "started");
+    const back = ask("geri alındı", "back");
+    moved("back", "queued");
+    moved("back", "cancelled");
+    const lost = ask("ulaşmadı", "lost");
+    line("notice", { opIds: ["lost"] }, { subtype: "delivery_dropped" });
+    const waits = ask("sırada", "waits");
+    const queued = moved("waits", "queued");
+    expect(await above(read)).toBeNull();
+    for (const before of [read + 1, back + 1, lost + 1, waits + 1, queued + 1, 9999]) {
+      expect(await above(before)).toEqual({ seq: read, text: "r".repeat(2000) });
+    }
+    const begun = moved("waits", "started");
+    expect(await above(begun)).toEqual({ seq: waits, text: "sırada" });
+    expect((await op(hub, ayse.id, "sessions.promptAbove", { sessionId: id, before: 0 })).status).toBe(400);
   });
 
   test("options reach the live claude, survive a stop, and are checked at the door", async () => {

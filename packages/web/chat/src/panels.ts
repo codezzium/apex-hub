@@ -16,6 +16,7 @@ export { McpDialog } from "./mcp-dialog";
 export { ModePanel } from "./mode-panel";
 export { OutsideCard, takeOutside } from "./outside-card";
 export { PictureView } from "./picture-view";
+export { PinnedPrompt } from "./pinned-prompt";
 export { PreviewLinks } from "./previews";
 export { RewindDialog } from "./rewind-dialog";
 export { TaskOutputView } from "./task-output";

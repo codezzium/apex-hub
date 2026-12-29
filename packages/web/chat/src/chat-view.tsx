@@ -128,9 +128,9 @@ import {
   nextMode,
 } from "./options";
 import type { PictureViewProps } from "./picture-view";
-import { PinnedPrompt } from "./pinned-prompt";
+import type { FarPrompts, PinnedPromptProps } from "./pinned-prompt";
 import { type Recalled, recall } from "./recall";
-import { type RowWindow, rowWindow, sameWindow } from "./row-window";
+import { type Anchor, anchoredTop, type RowWindow, rowWindow, sameWindow } from "./row-window";
 import {
   type AnswerRequest,
   ChatRow,
@@ -313,6 +313,8 @@ export interface ChatViewProps {
   readonly outputs?: TaskOutputPort;
   readonly outputView?: ComponentType<TaskOutputProps>;
   readonly pictureView?: ComponentType<PictureViewProps>;
+  readonly pinnedPrompt?: ComponentType<PinnedPromptProps>;
+  readonly farPrompts?: FarPrompts;
   readonly fileActions?: FileActions;
   readonly fileMenu?: ComponentType<FileMenuProps>;
   readonly onServers?: () => void;
@@ -1825,11 +1827,6 @@ const ROW_ESTIMATE = 96;
 const MIN_OVERSCAN = 600;
 const FALLBACK_ROWS = 40;
 
-interface Anchor {
-  readonly key: string;
-  readonly offset: number;
-}
-
 export interface ChatPlace {
   readonly opened: Map<string, boolean>;
   readonly sizes: Sizes;
@@ -1970,20 +1967,6 @@ function freshSizes(sessionId: string): Sizes {
 function sizesOf(sizes: Sizes, rows: readonly Row[]): number[] {
   const estimate = sizes.estimate ?? (sizes.byKey.size === 0 ? ROW_ESTIMATE : sizes.total / sizes.byKey.size);
   return rows.map((row) => sizes.byKey.get(row.key) ?? estimate);
-}
-
-function anchoredTop(rows: readonly Row[], sizes: readonly number[], anchor: Anchor | null): number | null {
-  if (anchor === null) {
-    return null;
-  }
-  let offset = 0;
-  for (let index = 0; index < rows.length; index++) {
-    if (rows[index]?.key === anchor.key) {
-      return Math.max(0, offset - anchor.offset);
-    }
-    offset += sizes[index] ?? 0;
-  }
-  return null;
 }
 
 interface Head {
@@ -2837,7 +2820,18 @@ export function ChatView(props: ChatViewProps) {
           <FileClicks i18n={i18n} box={log} actions={props.fileActions} menu={props.fileMenu} />
         )}
         {props.pictureView === undefined ? null : <props.pictureView i18n={i18n} box={frame} />}
-        <PinnedPrompt i18n={i18n} sessionId={session.id} log={log} list={list} rows={rows} onGo={onGoTo} />
+        {props.pinnedPrompt === undefined ? null : (
+          <props.pinnedPrompt
+            i18n={i18n}
+            sessionId={session.id}
+            log={log}
+            list={list}
+            rows={rows}
+            older={older !== "none"}
+            onGo={onGoTo}
+            {...(props.farPrompts === undefined ? {} : { far: props.farPrompts })}
+          />
+        )}
         {inPast || !loaded || working ? null : props.outside}
         <div className="log" ref={log} aria-busy={!loaded || undefined}>
           <div className="log-in">

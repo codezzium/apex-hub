@@ -137,6 +137,60 @@ describe.skipIf(target === null)("a journal whose messages are in Postgres", () 
     db.close();
   }, 60_000);
 
+  test("finds the message above a point and what happened to it, in memory and in Postgres", async () => {
+    const schema = testSchema();
+    const db = openDatabase(":memory:");
+    db.run(eventsSql);
+    const plain = createJournal(db, systemClock, () => undefined);
+    const first = await open(schema);
+    const said: Readonly<Record<number, Partial<EventInput>>> = {
+      3: { kind: "user_input", visible: true, opId: "one" },
+      4: { kind: "command_lifecycle", visible: false },
+      40: { kind: "user_input", visible: false, opId: "hidden" },
+      41: { kind: "user_input", visible: true, lane: "sub", opId: null },
+      60: { kind: "user_input", visible: true, opId: "two" },
+      61: { kind: "notice", subtype: "delivery_dropped", visible: false },
+      62: { kind: "notice", subtype: "forked", visible: true },
+      63: { kind: "notice", subtype: "account_switched", visible: true },
+      150: { kind: "result", visible: true },
+      195: { kind: "user_input", visible: true, opId: "three" },
+      198: { kind: "command_lifecycle", visible: false },
+    };
+    for (let n = 1; n <= 200; n += 1) {
+      first.journal.append("a", [event(n, { opId: null, ...said[n] })]);
+      plain.append("a", [event(n, { opId: null, ...said[n] })]);
+      if (n % 25 === 0) {
+        await first.store.settled();
+      }
+    }
+    await first.store.settled();
+    await Bun.sleep(5);
+    expect(inMemory(first.store)).toBeLessThan(70);
+    const same = async (journal: Journal): Promise<void> => {
+      const found = [];
+      for (const before of [1, 3, 4, 45, 60, 61, 180, 195, 196, 201, 900]) {
+        const mine = await journal.prompt("a", before);
+        expect([before, mine?.seq, mine?.payload]).toEqual([
+          before,
+          plain.prompt("a", before)?.seq,
+          plain.prompt("a", before)?.payload,
+        ]);
+        found.push(mine?.seq ?? null);
+      }
+      expect(found).toEqual([null, null, 3, 3, 3, 60, 60, 60, 195, 195, 195]);
+      for (const after of [0, 4, 61, 150, 197, 198, 300]) {
+        const seqs = (rows: readonly { seq: number }[]) => rows.map(({ seq }) => seq);
+        expect(seqs(await journal.marks("a", after))).toEqual(seqs(plain.marks("a", after)));
+      }
+      expect((await journal.marks("a", 3)).map(({ seq }) => seq)).toEqual([4, 61, 62, 150, 198]);
+      expect(await journal.prompt("none", 9)).toBeNull();
+    };
+    await same(first.journal);
+    await first.store.close();
+    await same((await open(schema)).journal);
+    db.close();
+  }, 60_000);
+
   test("messages that are still needed stay in memory, also after a new start", async () => {
     const schema = testSchema();
     const first = await open(schema);

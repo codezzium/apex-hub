@@ -76,6 +76,13 @@ export const SessionWindowSchema = z.object({
 });
 export type SessionWindow = z.infer<typeof SessionWindowSchema>;
 
+export const PROMPT_ABOVE_CHARS = 2000;
+
+export const PromptAboveSchema = z.object({
+  prompt: z.object({ seq: Seq, text: z.string() }).nullable(),
+});
+export type PromptAbove = z.infer<typeof PromptAboveSchema>["prompt"];
+
 export const SessionEventsSchema = z.object({ items: z.array(SessionItemSchema) });
 export type SessionEvents = z.infer<typeof SessionEventsSchema>;
 

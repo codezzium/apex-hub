@@ -11,6 +11,7 @@ export type { ForkFrom } from "./message-menu";
 export * from "./mode-pill";
 export type { Fix } from "./notices";
 export * from "./options";
+export type { FarPrompts } from "./pinned-prompt";
 export type { RewindPort } from "./rewind-dialog";
 export * from "./rows";
 export * from "./slash-menu";

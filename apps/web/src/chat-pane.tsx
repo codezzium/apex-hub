@@ -14,6 +14,7 @@ import {
   type ChatPlaces,
   ChatView,
   type DraftPort,
+  type FarPrompts,
   type FileActions,
   type FilePort,
   type Fix,
@@ -348,6 +349,26 @@ export const ChatPane = memo(function ChatPane({
           },
     [asks, sessionId, download, openPanel],
   );
+  const farPrompts = useMemo<FarPrompts | undefined>(
+    () =>
+      asks === undefined
+        ? undefined
+        : {
+            find: asks.promptAbove,
+            go: (id, seq) => {
+              moves.current += 1;
+              const from = moves.current;
+              withSign(
+                store.goTo(id, { seq }, () => moves.current === from),
+                () => {
+                  const sign = toast.loading(said.current.t("app.find.running"));
+                  return () => toast.dismiss(sign);
+                },
+              ).catch(refused("find"));
+            },
+          },
+    [asks, store, moves, said, refused],
+  );
   const onRewind = useCallback(
     (messageId: string, told: string) => {
       if (asks !== undefined) {
@@ -613,6 +634,7 @@ export const ChatPane = memo(function ChatPane({
       {...(dock === null ? {} : { changesOpen: dock.open })}
       {...(onTerminal === undefined ? {} : { onTerminal })}
       {...(fileActions === undefined ? {} : { fileActions })}
+      {...(farPrompts === undefined ? {} : { farPrompts })}
       onFollow={onFollow}
       onDelete={onDelete}
       onAccount={onAccount}
@@ -628,6 +650,7 @@ export const ChatPane = memo(function ChatPane({
             modePanel: panels.ModePanel,
             fileMenu: panels.FileMenu,
             pictureView: panels.PictureView,
+            pinnedPrompt: panels.PinnedPrompt,
           })}
       accountsLoaded={accounts !== null}
       onSettings={shell.openSettings}

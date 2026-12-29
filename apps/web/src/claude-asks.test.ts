@@ -21,6 +21,7 @@ describe("what the page asks about a running Claude", () => {
       rewind: REWIND,
       worktree: TREE,
       patch: { path: "a", patch: "", cut: false, binary: false },
+      promptAbove: { prompt: { seq: 1, text: "a" } },
       "files.look": { ...FILE, kind: "empty", text: "", cut: false },
       "files.offer": FILE,
     };
@@ -43,6 +44,7 @@ describe("what the page asks about a running Claude", () => {
     await files.preview();
     await tree.list();
     await tree.patch({ repo: "api", path: "a", from: null, whole: true });
+    expect(await asks.promptAbove("s", 9)).toEqual({ seq: 1, text: "a" });
     await asks.look("s", "a");
     await asks.offer("s", "a");
     const questions = asked.splice(0);
@@ -53,6 +55,7 @@ describe("what the page asks about a running Claude", () => {
       "rewindPreview",
       "worktree",
       "patch",
+      "promptAbove",
       "files.look",
       "files.offer",
     ]);

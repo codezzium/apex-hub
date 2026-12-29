@@ -7,6 +7,8 @@ import {
   MachineFileViewSchema,
   McpListSchema,
   McpSignInSchema,
+  type PromptAbove,
+  PromptAboveSchema,
   RewindSchema,
   TaskOutputSchema,
   WorkspaceSchema,
@@ -20,6 +22,7 @@ export interface ClaudeAsks extends MentionPort, TaskOutputPort {
   worktree(sessionId: string): WorktreePort;
   look(sessionId: string, path: string, beside?: string): Promise<MachineFileView>;
   offer(sessionId: string, path: string, beside?: string): Promise<MachineFile>;
+  promptAbove(sessionId: string, before: number): Promise<PromptAbove>;
   preview(op: string, args: object, change?: boolean): Promise<unknown>;
 }
 
@@ -53,6 +56,8 @@ export function claudeAsks(sync: Pick<SyncClient, "request">, newId: () => strin
       list: async () => WorkspaceSchema.parse(await ask("worktree", { sessionId })),
       patch: async (asked) => FilePatchSchema.parse(await ask("patch", { sessionId, ...asked })),
     }),
+    promptAbove: async (sessionId, before) =>
+      PromptAboveSchema.parse(await ask("promptAbove", { sessionId, before })).prompt,
     preview: (op, args, change) =>
       sync.request(`previews.${op}`, args, change === true ? { opId: newId() } : { resend: true }),
     look: async (sessionId, path, beside) =>

@@ -456,6 +456,16 @@ export const sessionsModule = defineServerModule({
         return window;
       },
     });
+    ctx.ops.register("promptAbove", {
+      realm: "user",
+      input: z.strictObject({ sessionId: Id, before: z.number().int().min(1) }),
+      handler: async ({ sessionId, before }, call) => {
+        if (!budget.spend(call.principal.id, WINDOW_COST)) {
+          throw refuse("history_busy");
+        }
+        return { prompt: await sessions.promptAbove(call.principal.id, sessionId, before) };
+      },
+    });
     ctx.ops.register("models", {
       realm: "user",
       input: Ref,

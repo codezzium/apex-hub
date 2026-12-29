@@ -8,8 +8,11 @@ import {
   type EventWindow,
   fitting,
   type Journal,
+  MARKS,
+  MAX_MARKS,
   MAX_WINDOW,
   MAX_WINDOW_ROWS,
+  PROMPT,
   type RawRow,
   type Sized,
   SPOKEN,
@@ -207,6 +210,22 @@ export async function createArchivedJournal(
     return rows.map(toRow);
   };
 
+  const readPrompt = async (sessionId: string, before: number): Promise<EventRow | null> => {
+    const [found] = await remote.read<RawRow>(
+      `SELECT ${COLUMNS} FROM ${table} WHERE session_id = $1 AND seq < $2 AND ${PROMPT} ORDER BY seq DESC LIMIT 1`,
+      [sessionId, before],
+    );
+    return found === undefined ? null : toRow(found);
+  };
+
+  const readMarks = async (sessionId: string, afterSeq: number, before: number): Promise<EventRow[]> => {
+    const rows = await remote.read<RawRow>(
+      `SELECT ${COLUMNS} FROM ${table} WHERE session_id = $1 AND seq > $2 AND seq < $3 AND ${MARKS} ORDER BY seq LIMIT $4`,
+      [sessionId, afterSeq, before, MAX_MARKS],
+    );
+    return [...rows.map(toRow), ...local.marks(sessionId, before - 1)].slice(0, MAX_MARKS);
+  };
+
   return {
     ...local,
     pressure: () => (total > limits.pressureBytes ? remote.settled() : null),
@@ -245,6 +264,15 @@ export async function createArchivedJournal(
       return afterSeq + 1 >= from
         ? local.texts(sessionId, afterSeq, limit)
         : readTexts(sessionId, afterSeq, limit);
+    },
+    prompt(sessionId, before) {
+      const from = tails.get(sessionId)?.from ?? 1;
+      const near = local.prompt(sessionId, before, from);
+      return near !== null || from === 1 ? near : readPrompt(sessionId, Math.min(before, from));
+    },
+    marks(sessionId, afterSeq) {
+      const from = tails.get(sessionId)?.from ?? 1;
+      return afterSeq + 1 >= from ? local.marks(sessionId, afterSeq) : readMarks(sessionId, afterSeq, from);
     },
     async keep(rows) {
       kept.push(`(${rows((name) => name)})`);

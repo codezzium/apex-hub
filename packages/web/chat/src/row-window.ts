@@ -14,6 +14,30 @@ export interface WindowInput {
   readonly fallback: number;
 }
 
+export interface Anchor {
+  readonly key: string;
+  readonly offset: number;
+}
+
+export function anchoredTop(
+  rows: readonly { readonly key: string }[],
+  sizes: readonly number[],
+  anchor: Anchor | null,
+): number | null {
+  if (anchor === null) {
+    return null;
+  }
+  let offset = 0;
+  for (let index = 0; index < rows.length; index++) {
+    const size = sizes[index] ?? 0;
+    if (rows[index]?.key === anchor.key) {
+      return Math.max(0, offset - Math.max(anchor.offset, -size));
+    }
+    offset += size;
+  }
+  return null;
+}
+
 const EMPTY: RowWindow = { start: 0, end: 0, before: 0, after: 0 };
 
 function sum(sizes: readonly number[], from: number, to: number): number {

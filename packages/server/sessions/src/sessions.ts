@@ -1,3 +1,4 @@
+import { presentMore } from "@apex-hub/core-transcript";
 import {
   FOLDERS_SCRIPT,
   type FolderListing,
@@ -12,6 +13,8 @@ import {
   type ManyResult,
   type ModelCatalog,
   type OptionsResult,
+  PROMPT_ABOVE_CHARS,
+  type PromptAbove,
   type ReasonKey,
   refuse,
   type SentFile,
@@ -158,6 +161,7 @@ export interface Sessions {
     limit: number,
   ): EventWindow | Promise<EventWindow>;
   after(userId: string, sessionId: string, after: number, limit: number): Promise<EventWindow>;
+  promptAbove(userId: string, sessionId: string, before: number): Promise<PromptAbove>;
   models(userId: string, sessionId: string): Promise<ModelCatalog>;
   folders(userId: string, grantId: string, path: string): Promise<FolderListing>;
   ofGrant(grantId: string): readonly Session[];
@@ -184,6 +188,7 @@ const TITLE_LIMIT = 80;
 const LANES = 6;
 const DEFAULT_MODEL = "default";
 const FOLDERS_WAIT_MS = 10_000;
+const PROMPT_TRIES = 8;
 
 interface Row {
   readonly id: string;
@@ -1006,6 +1011,24 @@ export function createSessions(deps: SessionsDeps): Sessions {
     async after(userId, sessionId, after, limit) {
       own(userId, sessionId);
       return { items: await journal.after(sessionId, after, limit), olderSeq: after < 1 ? null : after + 1 };
+    },
+    async promptAbove(userId, sessionId, before) {
+      own(userId, sessionId);
+      let at = before;
+      for (let tries = 0; tries < PROMPT_TRIES; tries++) {
+        const found = await journal.prompt(sessionId, at);
+        if (found === null) {
+          return null;
+        }
+        const { rows, inLine } = presentMore(null, [found, ...(await journal.marks(sessionId, found.seq))]);
+        const [row] = rows;
+        if (row?.type === "user" && row.state === undefined && !inLine.has(found.opId ?? "")) {
+          const text = row.text === "" ? (row.files ?? []).map(({ name }) => name).join(", ") : row.text;
+          return { seq: found.seq, text: text.slice(0, PROMPT_ABOVE_CHARS) };
+        }
+        at = found.seq;
+      }
+      return null;
     },
   };
 }
