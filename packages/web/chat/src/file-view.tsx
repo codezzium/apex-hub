@@ -131,6 +131,10 @@ function Content({
   );
   useFileClicks(box, follow);
   useEffect(() => {
+    const now = document.activeElement;
+    if (now !== null && now !== document.body && now.closest(".file-view") === null) {
+      return;
+    }
     const player = box.current?.querySelector<HTMLElement>("[data-first-focus]");
     (player ?? box.current)?.focus({ preventScroll: true });
   }, []);

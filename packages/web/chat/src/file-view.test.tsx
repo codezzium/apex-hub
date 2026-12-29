@@ -73,6 +73,19 @@ const title = () => dialog()?.querySelector("h2")?.textContent;
 const at = (path: string, line: number | null = null): FileRef => ({ path, line });
 
 describe("the file viewer", () => {
+  test("gives the keys back to the name that opened it", async () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    open({ "/srv/a.md": viewOf("/srv/a.md", { text: "# Plan" }) }, at("/srv/a.md"));
+    await settleKit(() => undefined);
+    await act(() => Bun.sleep(40));
+    expect(dialog()?.contains(document.activeElement)).toBe(true);
+    await settleKit(() => root?.render(null));
+    await act(() => Bun.sleep(40));
+    expect(document.activeElement).toBe(opener);
+  });
+
   test("shows a document as it reads and, on request, its source; it can be downloaded", async () => {
     const path = "/srv/shop/docs/plan.md";
     const { downloaded } = open(
