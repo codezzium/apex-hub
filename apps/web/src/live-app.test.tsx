@@ -1588,6 +1588,48 @@ describe("live app", () => {
     expect(created.args).toEqual({ grantId: "g1", cwd: "/srv/infra" });
   });
 
+  test("a past conversation of the picked folder opens straight from the new session page", async () => {
+    const app = await start();
+    await app.receive({ t: "ev", topic: "sidebar", kind: "list", data: [] });
+    await app.click(app.container.querySelector(".side-new"));
+    await app.reply("sessions.grants", [{ id: "g1", spaceId: "sp1", machineName: "dev-box", osUser: "dev" }]);
+    const listing = (path: string, folders: string[]) => ({
+      home: "/home/dev",
+      status: "ok",
+      path,
+      folders,
+      total: folders.length,
+    });
+    await app.reply("sessions.folders", listing("/home/dev", ["shop"]));
+    await app.click(app.container.querySelector(".ns-change"));
+    await app.click(app.container.querySelector(".ns-item"));
+    await app.reply("sessions.folders", listing("/home/dev/shop", []));
+    const load = app.container.querySelector<HTMLButtonElement>(".ns-acts .ns-past");
+    expect(load?.textContent).toBe("Geçmiş konuşma yükle");
+    await app.click(load);
+    const talk = {
+      id: "0f0e0d0c-1111-4222-8333-444455556666",
+      title: "Kargo ücreti",
+      asked: "bitir",
+      folder: "/home/dev/shop",
+      startedIn: null,
+      bytes: 2048,
+      at: 1,
+      sessionId: null,
+    };
+    const asked = await app.reply("sessions.past", { conversations: [talk], older: 0, lost: 0 });
+    expect(asked.args).toEqual({ grantId: "g1", folder: "/home/dev/shop" });
+    await app.click(document.body.querySelector(".past-row"));
+    const brought = await app.reply("sessions.bring", summary("b", { title: "Kargo ücreti" }));
+    expect(brought.args).toEqual({ grantId: "g1", folder: "/home/dev/shop", id: talk.id });
+    await app.receive({ t: "ev", topic: "s:b", kind: "window", data: { items: [], olderSeq: null } });
+    await app.receive({ t: "ev", topic: "s:b", kind: "state", data: state("b") });
+    await act(async () => Bun.sleep(30));
+    expect(location.hash).toBe("#/s/b");
+    expect(document.body.querySelector(".past")).toBeNull();
+    expect(app.container.querySelector(".ns-card")).toBeNull();
+  });
+
   test("a new session can pick an account that is on the machine and take a name", async () => {
     const app = await start();
     await app.receive({ t: "ev", topic: "sidebar", kind: "list", data: [] });

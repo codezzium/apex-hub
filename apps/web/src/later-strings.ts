@@ -303,6 +303,6 @@ export const LATER_STRINGS = {
     "app.past.lost.one": "{n} konuşmanın klasörü değişmiş. Yeni oturum sayfasında klasörünü seçince görünür.",
     "app.past.lost.other":
       "{n} konuşmanın klasörü değişmiş. Yeni oturum sayfasında klasörlerini seçince görünür.",
-    "app.new.past": "Eski bir konuşmayı içeri al",
+    "app.new.past": "Geçmiş konuşma yükle",
   },
 } as const;

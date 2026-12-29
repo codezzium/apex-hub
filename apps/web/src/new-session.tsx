@@ -479,16 +479,6 @@ export function NewSession({
                 {i18n.t(browsing ? "app.new.done" : "app.new.change")}
               </button>
             </div>
-            {onPast === undefined || grant === undefined ? null : (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm ns-past"
-                onClick={() => onPast({ grantId: grant.id, folder: resolved, machine: grant.machineName })}
-              >
-                <History className="icon-sm" />
-                {i18n.t("app.new.past")}
-              </button>
-            )}
           </div>
 
           {browsing ? (
@@ -610,6 +600,16 @@ export function NewSession({
 
           <div className="ns-acts">
             <ProblemNote className="ns-problem" problem={problem} trying={busy} />
+            {onPast === undefined || grant === undefined ? null : (
+              <button
+                type="button"
+                className="btn btn-outline ns-past"
+                onClick={() => onPast({ grantId: grant.id, folder: resolved, machine: grant.machineName })}
+              >
+                <History className="icon-sm" />
+                {i18n.t("app.new.past")}
+              </button>
+            )}
             <button type="button" className="btn btn-ghost" onClick={onCancel}>
               {i18n.t("app.new.cancel")}
             </button>

@@ -348,10 +348,7 @@
 }
 
 .ns-past {
-  justify-self: start;
-  align-self: flex-start;
-  margin-left: -0.625rem;
-  color: var(--muted-foreground);
+  margin-right: auto;
 }
 
 .ns-browser {
@@ -623,6 +620,21 @@
   .ns-acts > .btn {
     flex: 1;
     height: 2.75rem;
+  }
+
+  .ns-acts > .ns-past {
+    flex: 1 0 auto;
+    margin: 0;
+  }
+}
+
+@container pane (max-width: 28rem) {
+  .ns-scroll {
+    scroll-padding-bottom: 8.25rem;
+  }
+
+  .ns-acts > .ns-past {
+    flex-basis: 100%;
   }
 }
 
