@@ -1,0 +1,16 @@
+{
+  "name": "@apex-hub/tool-terminal-lab",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "dependencies": {
+    "@apex-hub/machine-ssh": "workspace:*",
+    "@apex-hub/protocol": "workspace:*",
+    "@apex-hub/server-kernel": "workspace:*",
+    "@apex-hub/server-terminals": "workspace:*",
+    "@apex-hub/tool-dev-hub": "workspace:*",
+    "@xterm/addon-unicode11": "0.10.0-beta.331",
+    "@xterm/headless": "6.1.0-beta.335"
+  }
+}
