@@ -4,6 +4,7 @@ export * from "./avatar";
 export * from "./checkbox";
 export * from "./cls";
 export * from "./combobox";
+export * from "./confirm-dialog";
 export * from "./copy-line";
 export * from "./dialog";
 export * from "./focus";
