@@ -72,17 +72,6 @@ Or do it yourself: you need Docker and [a few commands](#quick-start).
 - Admins can turn a Debian 13 machine into a [container pool](#containers), so people open their own containers. The hub installs Incus there once you approve it.
 - English and Turkish, light and dark theme.
 
-## What comes next
-
-In the works for the next version:
-
-- **Sessions in tabs and side by side,** so that several chats stay open at once.
-- **Windows PCs as machines,** beside your Linux servers.
-
-After that, without dates: Codex (GPT), Grok and Gemini with the same chat, permissions and phone view; a terminal and a code editor in the browser; moving a session to another machine; the load of each machine; a voice assistant; apps for Windows and for phones.
-
-[What's new](https://apexdock.net/changelog/) lists every release and where these stand. Something missing? [Open an issue](https://github.com/codezzium/apex-hub/issues).
-
 ## Requirements
 
 - **The hub:** a Linux host with git, Docker and its Compose plugin. [Docker's own packages](https://docs.docker.com/engine/install/) include Compose; with Debian's packages install `docker.io` and `docker-compose`. Your user must be allowed to run `docker` (for example through the `docker` group). Docker Desktop works for trying it out.
