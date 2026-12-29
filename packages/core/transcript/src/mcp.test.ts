@@ -44,3 +44,7 @@ test("every start of a turn says it anew, and it is over when claude ends", () =
   expect(parseActivity(JSON.stringify({ mcp: [{ name: "x", state: "odd" }, 3] })).mcp).toEqual([]);
   expect(parseActivity("{}").mcp).toEqual([]);
 });
+
+test("the hub's own tools are no server of the person", () => {
+  expect(mcpTroubles([{ name: "apex-hub", status: "failed", source: "sdk" }])).toEqual([]);
+});

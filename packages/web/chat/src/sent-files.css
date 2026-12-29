@@ -1,0 +1,42 @@
+.ev-sent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+  padding-block: 0.25rem;
+  color: var(--muted-foreground);
+  line-height: 1.5;
+}
+
+.ev-sent > svg {
+  height: 1lh;
+}
+
+.sent-names,
+.sent-say {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sent-names > b {
+  margin-inline-end: 0.125rem;
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.ev-sent[data-failed] > .sent-names > b {
+  color: var(--destructive);
+}
+
+.sent-say {
+  grid-column: 2 / -1;
+  font-size: 0.8125rem;
+}
+
+.log .sent-file[data-path] {
+  color: var(--info);
+  text-decoration-color: transparent;
+}
+
+.log .sent-file[data-path]:hover {
+  text-decoration-color: currentColor;
+}

@@ -61,6 +61,7 @@ import {
 } from "@apex-hub/server-projections";
 import type { Database } from "@apex-hub/server-store";
 import {
+  type ClaudeLaunch,
   ClaudeRun,
   type ClaudeRunStore,
   type ClaudeSettings,
@@ -77,6 +78,7 @@ import {
 import { createLeftovers } from "./leftovers";
 import { withoutTokens } from "./tokens";
 import { choiceOf, handedOverTo, renamedTo, titleTold } from "./told";
+import { createToolbox, type HubTool, type ToolPlace } from "./toolbox";
 import { type TypedOption, takenOver, typedOption } from "./typed-options";
 
 export interface StartInput {
@@ -179,6 +181,7 @@ export interface Runs {
   setIdleGuard(guard: (sessionId: string) => boolean): void;
   setRetryDelays(delays: readonly number[]): void;
   setReattachDeadline(ms: number): void;
+  offerTool(tool: HubTool): void;
   expireDue(): void;
   command(): readonly string[];
   accountOf(sessionId: string): string | null | undefined;
@@ -429,6 +432,7 @@ export function createRuns(deps: RunsDeps): Runs {
   const lastWords = new Map<string, string>();
   const idTroubles = new Map<string, IdTrouble>();
   const titlesTold = new Map<string, string>();
+  const tools: HubTool[] = [];
   let renew: (sessionId: string) => void = () => undefined;
   const lastEntry = new Map<string, Live>();
   const faulty = new Set<string>();
@@ -1728,6 +1732,9 @@ export function createRuns(deps: RunsDeps): Runs {
     }
   };
 
+  const toolboxIn = (place: ToolPlace): Pick<ClaudeLaunch, "toolbox"> =>
+    tools.length === 0 ? {} : { toolbox: createToolbox(tools, place) };
+
   const track = (row: RunRow): Live => {
     const store = storeFor(row.id, {
       sessionId: row.session_id,
@@ -1745,6 +1752,7 @@ export function createRuns(deps: RunsDeps): Runs {
         permissionMode: "default",
         ...(command === null ? {} : { command }),
         ...(projections.get(row.session_id)?.ultracode === true ? { ultracode: true } : {}),
+        ...toolboxIn({ sessionId: row.session_id, grantId: row.grant_id, cwd: row.cwd }),
       },
       store,
       {
@@ -1920,6 +1928,7 @@ export function createRuns(deps: RunsDeps): Runs {
         ...(input.ideas === true ? { ideas: true } : {}),
         ...(input.history === undefined ? {} : { history: input.history }),
         ...(plan === undefined ? {} : { extraArgs: plan.args, env: plan.env }),
+        ...toolboxIn({ sessionId, grantId, cwd }),
       },
       store,
       {
@@ -2573,6 +2582,9 @@ export function createRuns(deps: RunsDeps): Runs {
     },
     setCommand(value) {
       command = value;
+    },
+    offerTool(tool) {
+      tools.push(tool);
     },
     setCredentials(provider) {
       credentials = provider;

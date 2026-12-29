@@ -1,6 +1,6 @@
 import type { FileRef } from "@apex-hub/core-transcript";
 import { type I18n, toast, toastProblem } from "@apex-hub/web-kit";
-import { type ComponentType, type RefObject, useEffect, useState } from "react";
+import { type ComponentType, type RefObject, useCallback, useEffect, useState } from "react";
 import { copyText } from "./markdown";
 
 export interface FileActions {
@@ -103,14 +103,20 @@ export function FileClicks({
   readonly menu: ComponentType<FileMenuProps> | undefined;
 }) {
   const [chosen, setChosen] = useState<Chosen | null>(null);
-  const [choose] = useState(
-    () =>
-      (file: FileRef, element: HTMLElement): void =>
-        setChosen((last) => ({
-          file,
-          at: [...element.getClientRects()].at(-1) ?? element.getBoundingClientRect(),
-          count: (last?.count ?? 0) + 1,
-        })),
+  const { actions } = rest;
+  const choose = useCallback(
+    (file: FileRef, element: HTMLElement): void => {
+      if (element.dataset.view !== undefined) {
+        actions.view(file);
+        return;
+      }
+      setChosen((last) => ({
+        file,
+        at: [...element.getClientRects()].at(-1) ?? element.getBoundingClientRect(),
+        count: (last?.count ?? 0) + 1,
+      }));
+    },
+    [actions],
   );
   useFileClicks(box, choose);
   if (chosen === null || Menu === undefined) {

@@ -1,6 +1,6 @@
 import { FORM_TOOL, type SentFile, sentFilesOf } from "@apex-hub/protocol";
 import { withoutEscapes, withoutLoginAdvice } from "./escapes";
-import { toolFile } from "./file-refs";
+import { sentFiles, toolFile } from "./file-refs";
 import { IDEA_KIND } from "./idea";
 import { heldMessageIn, MAIL_TOOL, type Mail, mailNewsIn, mailOf, peerMessageIn, sentIn } from "./mail";
 import { offersOf, type PermissionOffer, suggestedUpdates } from "./offers";
@@ -350,6 +350,10 @@ export function toolSummary(name: string, input: unknown): string {
   if ((name === "Grep" || name === "Glob") && typeof input.pattern === "string") {
     const place = textOf(input.path) ?? textOf(input.glob);
     return withVisibleSigns(`${input.pattern}${place === null ? "" : ` · ${place}`}`.slice(0, 160));
+  }
+  const sent = sentFiles(name, input);
+  if (sent !== null) {
+    return withVisibleSigns(sent.files.map((file) => file.name).join(", ")).slice(0, 160);
   }
   const fields = (Object.hasOwn(SUMMARY_FIELDS, name) ? SUMMARY_FIELDS[name] : null) ?? Object.keys(input);
   for (const field of fields) {

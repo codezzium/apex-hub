@@ -11,9 +11,11 @@ import {
   type Row,
   type StepOutput,
   saysAll,
+  sentFiles,
   type TaskInfo,
   type ToolRow,
   toolFile,
+  toolLabel,
   withVisibleSigns,
 } from "@apex-hub/core-transcript";
 import {
@@ -27,6 +29,7 @@ import {
 } from "@apex-hub/protocol";
 import { type I18n, problemLine, problemText, reasonText, Tip } from "@apex-hub/web-kit";
 import {
+  ArrowUp,
   Bot,
   Brain,
   Check,
@@ -89,6 +92,7 @@ import {
   unreachedOf,
 } from "./notices";
 import { modelName } from "./options";
+import { SentFilesRow } from "./sent-files";
 import type { TaskOutputProps } from "./task-output";
 import { canMove, MoveButton, type ToBackground } from "./to-background";
 
@@ -110,6 +114,7 @@ const TOOL_ICONS: Readonly<Record<string, LucideIcon>> = {
   Agent: Bot,
   Monitor: Eye,
   TodoWrite: ListTodo,
+  Send: ArrowUp,
   [MAIL_TOOL]: Mail,
 };
 
@@ -208,7 +213,8 @@ const sameStep = (a: StepLineProps, b: StepLineProps): boolean =>
 
 const StepLine = memo(function StepLine({ step, card, i18n, actions }: StepLineProps) {
   const [open, setOpen] = useState(() => actions.isOpen?.(stepKey(step)) ?? false);
-  const Icon = iconOf(step.name);
+  const name = toolLabel(step.name);
+  const Icon = iconOf(name);
   const toggle = (): void => {
     actions.setOpen?.(stepKey(step), !open);
     setOpen(!open);
@@ -231,7 +237,7 @@ const StepLine = memo(function StepLine({ step, card, i18n, actions }: StepLineP
           ) : (
             <Brain className="icon-sm agent-step-ic" />
           )}
-          <b>{step.text === undefined ? step.name : i18n.t("chat.thought")}</b>
+          <b>{step.text === undefined ? name : i18n.t("chat.thought")}</b>
           {step.summary === "" ? null : (
             <code className="agent-step-sum" data-path={step.file} title={step.file}>
               {step.summary}
@@ -1450,6 +1456,12 @@ export const ChatRow = memo(function ChatRow({
         return (
           <SentMail i18n={i18n} row={row} mail={row.mail} denied={denied} slot={slot} fold={fold(row.key)} />
         );
+      }
+      const sent = sentFiles(row.name, row.input);
+      if (sent !== null) {
+        const said = row.result?.isError === true ? firstTrouble(row.result.text) : "";
+        const trouble = row.denied === undefined ? said : deniedText(i18n, row.denied);
+        return <SentFilesRow row={row} sent={sent} trouble={trouble} slot={slot} />;
       }
       const Icon = iconOf(row.name);
       if (hasCard(row)) {

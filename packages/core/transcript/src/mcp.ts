@@ -1,3 +1,5 @@
+import { HUB_SERVER } from "./file-refs";
+
 const TROUBLES = ["failed", "needs-auth"] as const;
 
 export interface McpTrouble {
@@ -19,7 +21,7 @@ export function namedServers(raw: unknown): ReadonlyMap<string, object> {
   const named = new Map<string, object>();
   for (const entry of Array.isArray(raw) ? raw.slice(0, MOST_READ) : []) {
     const name: unknown = typeof entry === "object" && entry !== null ? Reflect.get(entry, "name") : null;
-    if (typeof name === "string" && name !== "") {
+    if (typeof name === "string" && name !== "" && name !== HUB_SERVER) {
       named.set(shownName(name), entry);
     }
   }

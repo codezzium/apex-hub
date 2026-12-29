@@ -29,6 +29,7 @@ import {
   type SlashCommand,
   slashCommandsOf,
 } from "@apex-hub/protocol";
+import type { Toolbox } from "./toolbox";
 
 export { PERMISSION_MODES, type PermissionMode };
 
@@ -77,11 +78,11 @@ export function readRule(cwd: string): string | null {
   return `Read(${folder.startsWith("~") ? "" : "/"}${folder}/.tmp/apex-hub/**)`;
 }
 
-function startSettings(cwd: string): string {
-  const rule = readRule(cwd);
+function startSettings(cwd: string, rules: readonly string[] = []): string {
+  const allow = [readRule(cwd), ...rules].filter((rule) => rule !== null);
   return JSON.stringify({
     showThinkingSummaries: true,
-    ...(rule === null ? {} : { permissions: { allow: [rule] } }),
+    ...(allow.length === 0 ? {} : { permissions: { allow } }),
   });
 }
 
@@ -243,6 +244,7 @@ export interface ClaudeLaunch {
   readonly looping?: boolean;
   readonly ideas?: boolean;
   readonly history?: HistorySpec;
+  readonly toolbox?: Toolbox;
 }
 
 function sessionArgs({ claudeSessionId, resume, history }: ClaudeLaunch): string[] {
@@ -280,7 +282,7 @@ export function claudeArgv(launch: ClaudeLaunch): string[] {
     "--permission-mode",
     launch.permissionMode,
     "--settings",
-    startSettings(launch.cwd),
+    startSettings(launch.cwd, launch.toolbox?.rules),
   ];
   if (launch.model !== undefined) {
     argv.push("--model", launch.model);
@@ -343,6 +345,12 @@ export function userLine(
     ...(files.length === 0 ? {} : { files }),
   });
 }
+
+const replyLine = (requestId: string, response: object | null): string =>
+  JSON.stringify({
+    type: "control_response",
+    response: { subtype: "success", request_id: requestId, response },
+  });
 
 export interface RunHostPort
   extends Pick<RunHost, "start" | "attach" | "writer" | "stop" | "inspect" | "forget" | "clear"> {
@@ -446,6 +454,7 @@ const RESULT_WAIT_MS = 5000;
 const STEPS_AT_ONCE = 16;
 const TELLS_AT_ONCE = 32;
 const MOST_IN_LINE = 1000;
+const CALLS_AT_ONCE = 50;
 const REFUSED_STARTS: ReadonlySet<string> = new Set(["invalid", "missing_tools", "setup_failed"]);
 
 function delay(ms: number): Promise<void> {
@@ -478,6 +487,9 @@ export class ClaudeRun {
   private readonly unread = new Set<string>();
   private paused = false;
   private tells = 0;
+  private calls = 0;
+  private readonly owed = new Map<string, string>();
+  private readonly served = new Set<string>();
 
   constructor(
     private readonly host: RunHostPort,
@@ -599,6 +611,7 @@ export class ClaudeRun {
     if (info.state === "running" || info.state === "starting") {
       this.writer = await this.host.writer(runId);
       this.written.clear();
+      void this.payOwed();
       if (this.ultracode) {
         await this.control({ subtype: "apply_flag_settings", settings: { ultracode: true } }).catch(
           () => undefined,
@@ -660,6 +673,11 @@ export class ClaudeRun {
       if (classified.kind === "stream_event") {
         stepAfter();
         this.guarded(() => this.onPartial(classified));
+      } else if (this.launch.toolbox?.takes(classified) === true) {
+        quiet = line;
+        void this.serve(this.launch.toolbox, classified);
+      } else if (this.served.delete(classified.controlResponseFor ?? "")) {
+        quiet = line;
       } else if (this.isQuiet(classified)) {
         quiet = line;
         if (++told <= STEPS_AT_ONCE) {
@@ -676,6 +694,41 @@ export class ClaudeRun {
     settle();
     if (quiet !== null && !this.turnOpen) {
       this.store.passed?.(quiet);
+    }
+  }
+
+  private async serve(toolbox: Toolbox, classified: ClassifiedLine): Promise<void> {
+    const requestId = classified.controlRequest?.requestId;
+    if (requestId === undefined || this.calls + this.owed.size >= CALLS_AT_ONCE) {
+      return;
+    }
+    this.calls += 1;
+    try {
+      this.owed.set(requestId, replyLine(requestId, await toolbox.answer(classified)));
+      if (this.served.size < MOST_IN_LINE) {
+        this.served.add(requestId);
+      }
+      await this.payOwed();
+    } catch (error) {
+      this.events.onFault?.(error);
+    } finally {
+      this.calls -= 1;
+    }
+  }
+
+  private async payOwed(): Promise<void> {
+    for (const [requestId, line] of [...this.owed]) {
+      const writer = this.writer;
+      if (writer === null) {
+        return;
+      }
+      this.owed.delete(requestId);
+      try {
+        await writer.send(line);
+      } catch {
+        this.owed.set(requestId, line);
+        return;
+      }
     }
   }
 
@@ -938,12 +991,7 @@ export class ClaudeRun {
             ...(answer.updates === undefined ? {} : { updatedPermissions: answer.updates }),
           }
         : { behavior: "deny", message: answer.message });
-    await this.requireWriter().send(
-      JSON.stringify({
-        type: "control_response",
-        response: { subtype: "success", request_id: requestId, response },
-      }),
-    );
+    await this.requireWriter().send(replyLine(requestId, response));
   }
 
   async configure(options: RunOptions, modeRequest: string = crypto.randomUUID()): Promise<void> {
@@ -1058,6 +1106,7 @@ export class ClaudeRun {
           subtype: "initialize",
           perTaskStopAffordance: true,
           ...(this.launch.ideas === true ? { promptSuggestions: true } : {}),
+          ...this.launch.toolbox?.greeting,
         },
       }),
     );

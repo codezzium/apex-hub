@@ -99,6 +99,18 @@ export function linkRef(href: string): FileRef | null {
   return SCHEME.test(path) || path.trim() === "" || path.length > LONGEST || UNSEEN.test(path) ? null : ref;
 }
 
+export const HUB_SERVER = "apex-hub";
+export const SEND_FILES = "send_files";
+const SENDERS: ReadonlySet<string> = new Set([`mcp__${HUB_SERVER}__${SEND_FILES}`, "SendUserFile"]);
+export const MOST_SENT = 50;
+
+export interface SentFiles {
+  readonly files: readonly { readonly path: string; readonly name: string }[];
+  readonly caption: string;
+}
+
+export const toolLabel = (name: string): string => (SENDERS.has(name) ? "Send" : name);
+
 const FILE_FIELDS: ReadonlyMap<string, string> = new Map([
   ["Read", "file_path"],
   ["Write", "file_path"],
@@ -107,11 +119,33 @@ const FILE_FIELDS: ReadonlyMap<string, string> = new Map([
   ["NotebookEdit", "notebook_path"],
 ]);
 
-export function toolFile(name: string, input: unknown): string | null {
-  const field = FILE_FIELDS.get(name);
-  const path: unknown =
-    field === undefined || typeof input !== "object" || input === null ? null : Reflect.get(input, field);
+function shownPath(path: unknown): string | null {
   return typeof path === "string" && path !== "" && path.length <= LONGEST && !UNSEEN.test(path)
     ? unixPath(path)
     : null;
+}
+
+export function sentFiles(name: string, input: unknown): SentFiles | null {
+  if (!SENDERS.has(name) || typeof input !== "object" || input === null) {
+    return null;
+  }
+  const given: unknown = Reflect.get(input, "files");
+  const caption: unknown = Reflect.get(input, "caption");
+  const paths = (Array.isArray(given) ? given.slice(0, MOST_SENT) : [given])
+    .map(shownPath)
+    .filter((path) => path !== null);
+  const files = [...new Set(paths)].map((path) => ({
+    path,
+    name: path.slice(path.lastIndexOf("/") + 1) || path,
+  }));
+  return files.length === 0 ? null : { files, caption: typeof caption === "string" ? caption.trim() : "" };
+}
+
+export function toolFile(name: string, input: unknown): string | null {
+  const field = FILE_FIELDS.get(name);
+  if (field === undefined) {
+    const files = sentFiles(name, input)?.files ?? [];
+    return files.length === 1 ? (files[0]?.path ?? null) : null;
+  }
+  return shownPath(typeof input !== "object" || input === null ? null : Reflect.get(input, field));
 }

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { fileRef, linkRef, toolFile, unixPath } from "./file-refs";
+import { fileRef, linkRef, sentFiles, toolFile, toolLabel, unixPath } from "./file-refs";
+import { toolSummary } from "./present";
 
 const at = (path: string, line: number | null = null) => ({ path, line });
 
@@ -104,4 +105,27 @@ test("a path of Windows gets the name the shell on that machine gives it", () =>
   expect(linkRef("D:/Oyunlar/alt%20klas%C3%B6r/yeni.md")).toEqual(at("/d/Oyunlar/alt klasör/yeni.md"));
   expect(linkRef("file:///C:/Users/me/a.md#L3")).toEqual(at("/c/Users/me/a.md", 3));
   expect(toolFile("Edit", { file_path: "D:\\Oyunlar\\a.ts" })).toBe("/d/Oyunlar/a.ts");
+});
+
+test("files that claude sends are named once each, by both names of the tool", () => {
+  const input = { files: ["D:\\Oyun\\a.jpg", "/srv/b.pdf", "/srv/b.pdf", 3, ""], caption: " İki dosya " };
+  for (const name of ["mcp__apex-hub__send_files", "SendUserFile"]) {
+    expect(sentFiles(name, input)).toEqual({
+      files: [
+        { path: "/d/Oyun/a.jpg", name: "a.jpg" },
+        { path: "/srv/b.pdf", name: "b.pdf" },
+      ],
+      caption: "İki dosya",
+    });
+    expect([toolLabel(name), toolSummary(name, input)]).toEqual(["Send", "a.jpg, b.pdf"]);
+    expect([toolFile(name, input), toolFile(name, { files: ["/srv/b.pdf"] })]).toEqual([null, "/srv/b.pdf"]);
+  }
+  expect(sentFiles("Bash", input)).toBeNull();
+  expect([null, {}, { files: [] }, { files: [7] }].map((given) => sentFiles("SendUserFile", given))).toEqual([
+    null,
+    null,
+    null,
+    null,
+  ]);
+  expect(toolLabel("Bash")).toBe("Bash");
 });

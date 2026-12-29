@@ -32,6 +32,7 @@ export interface FilesDeps {
 export interface Files {
   look(userId: string, sessionId: string, path: string, beside?: string): Promise<MachineFileView>;
   offer(userId: string, sessionId: string, path: string, beside?: string): Promise<MachineFile>;
+  check(place: FilesPlace, path: string): Promise<void>;
   serve(userId: string, id: string, ask?: FileAsk): Promise<ServedFile>;
   stop(): void;
 }
@@ -261,6 +262,14 @@ export function createFiles(deps: FilesDeps): Files {
       return reading(deps.placeOf(userId, sessionId), [path, beside], 0, async (file) =>
         offered(userId, sessionId, file, null),
       );
+    },
+    async check(place, path) {
+      const leave = await roomIn(place);
+      try {
+        (await openAt(place, path, beginning(0))).close();
+      } finally {
+        leave();
+      }
     },
     async serve(userId, id, { part, signal } = {}) {
       const offer = offers.get(id);

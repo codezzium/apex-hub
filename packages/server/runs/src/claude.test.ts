@@ -15,6 +15,7 @@ import {
   userLine,
 } from "./claude";
 import { MemoryHost, MemoryRunStore as MemoryStore } from "./testing";
+import { createToolbox, type HubTool } from "./toolbox";
 
 const SESSION = "6f1c0e2a-1b7e-4b8e-9a51-0c2d5f7e9b11";
 
@@ -697,5 +698,141 @@ describe("the context Claude reports", () => {
       percent: 19,
       categories: [],
     });
+  });
+});
+
+describe("the hub's own tools", () => {
+  const boxed = (call: HubTool["call"]) => {
+    const tool = { name: "send_files", title: "Send", description: "Shows files.", inputSchema: {}, call };
+    return createToolbox([tool], { sessionId: "s_1", grantId: "g_1", cwd: "/srv" });
+  };
+  const asks = (id: string, message: object) => ({
+    type: "control_request",
+    request_id: id,
+    request: { subtype: "mcp_message", server_name: "apex-hub", message: { jsonrpc: "2.0", ...message } },
+  });
+  const call = (id: string) =>
+    asks(id, { id: 7, method: "tools/call", params: { name: "send_files", arguments: { files: ["/a"] } } });
+  const begin = async (toolbox: ReturnType<typeof boxed>) => {
+    const host = new MemoryHost();
+    const store = new MemoryStore();
+    const run = new ClaudeRun(host, launch({ cwd: "/srv", toolbox }), store);
+    await run.start();
+    const memory = host.runs.get("r_1");
+    if (memory === undefined) {
+      throw new Error("no run");
+    }
+    const answerTo = (id: string): unknown[] =>
+      memory.inputs
+        .map((line) => JSON.parse(line).response)
+        .filter((response) => response?.request_id === id)
+        .map((response) => response.response);
+    return { host, store, run, memory, answerTo };
+  };
+
+  test("are offered with their first words, and need no permission", async () => {
+    const { host, memory } = await begin(boxed(async () => ({ text: "ok" })));
+    const settings = host.argvs[0]?.[(host.argvs[0]?.indexOf("--settings") ?? -2) + 1] ?? "";
+    expect(JSON.parse(settings).permissions.allow).toEqual([
+      "Read(//srv/.tmp/apex-hub/**)",
+      "mcp__apex-hub__send_files",
+    ]);
+    const hello = memory.inputs
+      .map((line) => JSON.parse(line))
+      .find((line) => line.request?.subtype === "initialize");
+    expect(hello.request.sdkMcpServers).toEqual(["apex-hub"]);
+    const { initializeResult, toolsListResult } = hello.request.sdkMcpServerManifests["apex-hub"];
+    expect(initializeResult.capabilities).toEqual({ tools: {} });
+    expect(toolsListResult.tools.map(({ name }: { name: string }) => name)).toEqual(["send_files"]);
+  });
+
+  test("answer claude, and none of it is kept in the conversation", async () => {
+    const calls: unknown[] = [];
+    const { memory, store, answerTo } = await begin(
+      boxed(async (place, input) => {
+        calls.push([place.cwd, input]);
+        return { text: "1 file shown to the user." };
+      }),
+    );
+    const before = store.lines.length;
+    memory.emit(asks("q1", { id: 0, method: "initialize", params: { protocolVersion: "2099-01-01" } }));
+    memory.emit(asks("q2", { method: "notifications/initialized" }));
+    memory.emit(asks("q3", { id: 1, method: "tools/list" }));
+    memory.emit(call("q4"));
+    memory.emit(asks("q5", { id: 9, method: "resources/list" }));
+    memory.emit({
+      type: "control_request",
+      request_id: "q6",
+      request: { subtype: "can_use_tool", tool_name: "mcp__apex-hub__send_files", input: { files: ["/a"] } },
+    });
+    await until(() => answerTo("q6").length === 1, "the last answer");
+    expect(answerTo("q1")).toMatchObject([
+      { mcp_response: { id: 0, result: { protocolVersion: "2099-01-01" } } },
+    ]);
+    expect(answerTo("q2")).toMatchObject([{ mcp_response: { result: {} } }]);
+    expect(answerTo("q3")).toMatchObject([
+      { mcp_response: { id: 1, result: { tools: [{ name: "send_files" }] } } },
+    ]);
+    expect(answerTo("q4")).toEqual([
+      {
+        mcp_response: {
+          jsonrpc: "2.0",
+          id: 7,
+          result: { content: [{ type: "text", text: "1 file shown to the user." }] },
+        },
+      },
+    ]);
+    expect(answerTo("q5")).toMatchObject([{ mcp_response: { id: 9, error: { code: -32601 } } }]);
+    expect(answerTo("q6")).toEqual([{ behavior: "allow", updatedInput: { files: ["/a"] } }]);
+    expect(calls).toEqual([["/srv", { files: ["/a"] }]]);
+    memory.emit({
+      type: "control_response",
+      response: { subtype: "success", request_id: "q4", response: answerTo("q4")[0] },
+    });
+    await Bun.sleep(10);
+    expect(store.lines.length).toBe(before);
+  });
+
+  test("a call made while the hub was away, or whose answer the link lost, is answered on the next link", async () => {
+    const { host, memory, run, answerTo } = await begin(boxed(async () => ({ text: "ok" })));
+    await run.close();
+    memory.emit(call("away"));
+    await run.connect();
+    await until(() => answerTo("away").length > 0, "the answer after the hub came back");
+    host.failNextSend = true;
+    memory.emit(call("lost"));
+    await until(() => !host.failNextSend, "the lost answer");
+    expect(answerTo("lost")).toEqual([]);
+    await run.connect();
+    await until(() => answerTo("lost").length > 0, "the answer on the next link");
+  });
+
+  test("a machine that floods the hub with calls fills no memory with answers", async () => {
+    let made = 0;
+    const { memory, run, answerTo } = await begin(
+      boxed(async () => {
+        made += 1;
+        return { text: "ok" };
+      }),
+    );
+    await run.close();
+    for (let at = 0; at < 300; at += 1) {
+      memory.emit(call(`f${at}`));
+    }
+    await run.connect();
+    await until(() => answerTo("f0").length > 0, "the first answers");
+    expect(made).toBeLessThanOrEqual(50);
+  });
+
+  test("a question about another server stays in the conversation", async () => {
+    const { memory, store, answerTo } = await begin(boxed(async () => ({ text: "ok" })));
+    const before = store.lines.length;
+    memory.emit({
+      type: "control_request",
+      request_id: "other",
+      request: { subtype: "mcp_message", server_name: "docs", message: { id: 1, method: "tools/list" } },
+    });
+    await until(() => store.lines.length > before, "the line");
+    expect(answerTo("other")).toEqual([]);
   });
 });

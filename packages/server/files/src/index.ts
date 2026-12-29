@@ -1,9 +1,11 @@
 import { MACHINE_PATH_CHARS } from "@apex-hub/protocol";
 import { FLEET } from "@apex-hub/server-fleet";
 import { defineServerModule } from "@apex-hub/server-kernel";
+import { RUNS } from "@apex-hub/server-runs";
 import { SESSIONS } from "@apex-hub/server-sessions";
 import { z } from "zod";
 import { createFiles } from "./files";
+import { sendTool } from "./send";
 
 export * from "./files";
 export * from "./media";
@@ -21,7 +23,7 @@ const Input = z.strictObject({
 });
 
 export const filesModule = defineServerModule({
-  manifest: { id: "files", phase: 1, core: true, dependsOn: ["fleet", "sessions"] },
+  manifest: { id: "files", phase: 1, core: true, dependsOn: ["fleet", "runs", "sessions"] },
   setup(ctx) {
     const fleet = ctx.services.use(FLEET);
     const sessions = ctx.services.use(SESSIONS);
@@ -47,6 +49,12 @@ export const filesModule = defineServerModule({
         files.offer(principal.id, sessionId, path, beside),
     });
     ctx.files.register({ realm: "user", serve: (principal, id, ask) => files.serve(principal.id, id, ask) });
+    ctx.services.use(RUNS).offerTool(
+      sendTool(({ grantId, cwd }, path) => {
+        const { machineName = "?", osUser = "?" } = fleet.grant(grantId) ?? {};
+        return files.check({ cwd, grantId, who: { machine: machineName, user: osUser } }, path);
+      }),
+    );
     ctx.lifecycle.onStop(() => files.stop());
   },
 });
