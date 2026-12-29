@@ -45,7 +45,7 @@ export interface SeatsHost {
   over(id: string): void;
   copied(ok: boolean): void;
   typed(id: string): void;
-  opened(id: string, kept: boolean): void;
+  opened(id: string): void;
 }
 
 export interface SeatsOptions {
@@ -182,7 +182,7 @@ export class Seat {
           this.change({ ...factsOf(summary), kept: summary.kept });
           this.changed(summary);
           this.connect();
-          this.options.host.opened(this.id, summary.kept);
+          this.options.host.opened(this.id);
         }
       },
       (problem: unknown) => {

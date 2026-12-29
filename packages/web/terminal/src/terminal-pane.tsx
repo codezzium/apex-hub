@@ -303,7 +303,7 @@ function Note({
   if (phase === "ended" && end !== null && explains(end)) {
     const problem: Problem =
       end.how === "gone"
-        ? { why: t("term.gone"), next: t("term.gone.why") }
+        ? { why: t("term.gone"), next: t(state.kept ? "term.gone.why" : "term.gone.loose") }
         : { why: t("term.quick"), next: t("term.quick.code", { code: end.code ?? "?" }) };
     return (
       <div className="term-over">

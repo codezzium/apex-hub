@@ -9,6 +9,8 @@ const en: Catalog = {
   "term.retry": "Try again",
   "term.gone": "This terminal is gone",
   "term.gone.why": "The machine was restarted or the shell was ended there.",
+  "term.gone.loose":
+    "The hub restarted or lost this machine, and terminals here end with that. A Linux machine with python3 keeps them.",
   "term.quick": "The shell ended right away",
   "term.quick.code": "It gave the code {code}.",
   "term.again": "Open a new one here",
@@ -30,7 +32,6 @@ const en: Catalog = {
   "term.close.yes": "Close",
   "term.close.no": "Keep it open",
   "term.close.shell": "A program",
-  "term.loose": "This terminal ends if the hub restarts. A Linux machine with python3 keeps its terminals.",
   "term.key.up": "Up",
   "term.key.down": "Down",
   "term.key.left": "Left",
@@ -47,6 +48,8 @@ const tr: Catalog = {
   "term.retry": "Yeniden dene",
   "term.gone": "Bu terminal artık yok",
   "term.gone.why": "Makine yeniden başlamış ya da kabuk orada kapatılmış.",
+  "term.gone.loose":
+    "Hub yeniden başladı ya da makineyle bağlantı koptu; bu makinedeki terminaller o zaman kapanır. Kalıcı olması için makinede Linux ve python3 gerekir.",
   "term.quick": "Kabuk hemen kapandı",
   "term.quick.code": "{code} koduyla bitti.",
   "term.again": "Burada yenisini aç",
@@ -68,8 +71,6 @@ const tr: Catalog = {
   "term.close.yes": "Kapat",
   "term.close.no": "Açık kalsın",
   "term.close.shell": "Bir program",
-  "term.loose":
-    "Bu terminal, hub yeniden başlarsa kapanır. Kalıcı olması için makinede Linux ve python3 gerekir.",
   "term.key.up": "Yukarı",
   "term.key.down": "Aşağı",
   "term.key.left": "Sola",

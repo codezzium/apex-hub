@@ -173,10 +173,7 @@ function createTerminalActs(needs: TerminalNeeds): TerminalActs {
           () => openWeb(address),
         );
       },
-      opened: (id, kept) => {
-        if (!kept) {
-          toast.info(said.current.t("term.loose"), { id: "term:loose" });
-        }
+      opened: (id) => {
         const grantId = seats.names().get(id)?.grantId;
         if (grantId !== undefined) {
           linksOf(grantId).catch(() => undefined);
