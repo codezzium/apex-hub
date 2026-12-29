@@ -2457,10 +2457,6 @@ describe("live app", () => {
       api: {
         state: async () => null,
         needsFirstRun: async () => false,
-        firstRun: async () => undefined,
-        login: async () => undefined,
-        linkInfo: async () => ({ username: "ayse", displayName: "Ayşe", purpose: "setup" }),
-        redeemLink: async () => undefined,
         changePassword: async () => undefined,
         logout: async () => undefined,
       },
@@ -2527,10 +2523,6 @@ describe("live app", () => {
       api: {
         state: async () => ({ ...me, admin }),
         needsFirstRun: async () => false,
-        firstRun: async () => undefined,
-        login: async () => undefined,
-        linkInfo: async () => ({ username: "ayse", displayName: "Ayşe", purpose: "setup" }),
-        redeemLink: async () => undefined,
         changePassword: async () => undefined,
         logout: async () => undefined,
       },
@@ -2597,10 +2589,6 @@ describe("live app", () => {
       api: {
         state: async () => null,
         needsFirstRun: async () => false,
-        firstRun: async () => undefined,
-        login: async () => undefined,
-        linkInfo: async () => ({ username: "ayse", displayName: "Ayşe", purpose: "setup" }),
-        redeemLink: async () => undefined,
         changePassword: async () => undefined,
         logout: async () => {
           calls.push("logout");
@@ -2646,10 +2634,6 @@ describe("live app", () => {
       api: {
         state: async () => null,
         needsFirstRun: async () => false,
-        firstRun: async () => undefined,
-        login: async () => undefined,
-        linkInfo: async () => ({ username: "ayse", displayName: "Ayşe", purpose: "setup" }),
-        redeemLink: async () => undefined,
         changePassword: async () => undefined,
         logout: async () => undefined,
       },
@@ -2724,10 +2708,6 @@ describe("live app", () => {
       api: {
         state: async () => null,
         needsFirstRun: async () => false,
-        firstRun: async () => undefined,
-        login: async () => undefined,
-        linkInfo: async () => ({ username: "ayse", displayName: "Ayşe", purpose: "setup" }),
-        redeemLink: async () => undefined,
         changePassword: async () => undefined,
         logout: async () => undefined,
       },

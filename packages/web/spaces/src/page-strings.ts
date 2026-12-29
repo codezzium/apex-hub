@@ -1,5 +1,7 @@
 export const SPACES_PAGE_STRINGS = {
   en: {
+    "spaces.did.join": "You did not join {name}.",
+    "spaces.did.decline": "The invitation to {name} was not declined.",
     "spaces.invite.title": "Invitation to {name}",
     "spaces.invite.body": "{who} invited you to the team {name}.",
     "spaces.invite.bodyAnon": "You are invited to the team {name}.",
@@ -263,6 +265,8 @@ export const SPACES_PAGE_STRINGS = {
       "Every team machine is removed and every member loses access. Type {name} below to go on.",
   },
   tr: {
+    "spaces.did.join": "{name} takımına katılamadın.",
+    "spaces.did.decline": "{name} daveti reddedilemedi.",
     "spaces.invite.title": "{name} daveti",
     "spaces.invite.body": "{who} seni {name} takımına davet etti.",
     "spaces.invite.bodyAnon": "{name} takımına davet edildin.",

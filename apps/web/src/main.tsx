@@ -12,7 +12,7 @@ import { createI18n, type I18n, isSmall, LOCALES, pickLocale, TooltipProvider } 
 import { SIDEBAR_STRINGS } from "@apex-hub/web-sidebar";
 import { SPACES_STRINGS } from "@apex-hub/web-spaces";
 import { createHubStore } from "@apex-hub/web-store";
-import { browserSocket, createSyncClient } from "@apex-hub/web-sync";
+import { browserSocket, createSyncClient, type Fetcher } from "@apex-hub/web-sync";
 import { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { type AuthApi, authApi, type Me } from "./auth-api";
@@ -187,14 +187,15 @@ async function boot(root: Root): Promise<void> {
   const words = loadLanguage(i18n, i18n.locale);
   words.catch(() => undefined);
   const tools = isSmall() ? null : DESK_TOOLS.load(i18n).catch(() => undefined);
-  const api = authApi((input, init) => fetch(input, init));
+  const fetcher: Fetcher = (input, init) => fetch(input, init);
+  const api = authApi(fetcher);
   if (location.pathname === "/setup") {
-    const { SetupPage, isPlainHttp } = await loadSignIn(i18n);
+    const { SetupPage, doorApi, isPlainHttp } = await loadSignIn(i18n);
     root.render(
       <StrictMode>
         <SetupPage
           i18n={i18n}
-          api={api}
+          api={doorApi(fetcher)}
           token={location.hash.slice(1)}
           onDone={() => location.replace("/")}
           plainHttp={isPlainHttp(location)}
@@ -211,18 +212,25 @@ async function boot(root: Root): Promise<void> {
     startLive(i18n, root, me, api, prefs);
     return;
   }
-  const [first, { FirstRunPage, SignInPage, isPlainHttp }] = await Promise.all([
+  const [first, { FirstRunPage, SignInPage, doorApi, isPlainHttp }] = await Promise.all([
     api.needsFirstRun(),
     loadSignIn(i18n),
   ]);
   const plainHttp = isPlainHttp(location);
+  const door = doorApi(fetcher);
   const onDone = (): void => location.reload();
   root.render(
     <StrictMode>
       {first ? (
-        <FirstRunPage i18n={i18n} api={api} onDone={onDone} plainHttp={plainHttp} />
+        <FirstRunPage i18n={i18n} api={door} onDone={onDone} plainHttp={plainHttp} />
       ) : (
-        <SignInPage i18n={i18n} api={api} onDone={onDone} plainHttp={plainHttp} signedOut={takeSignedOut()} />
+        <SignInPage
+          i18n={i18n}
+          api={door}
+          onDone={onDone}
+          plainHttp={plainHttp}
+          signedOut={takeSignedOut()}
+        />
       )}
     </StrictMode>,
   );

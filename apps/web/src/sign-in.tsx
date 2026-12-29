@@ -22,10 +22,12 @@ import {
   useRef,
   useState,
 } from "react";
-import type { AuthApi, LinkInfo } from "./auth-api";
+import type { AuthApi } from "./auth-api";
 import { AuthCard } from "./auth-card";
+import type { DoorApi, LinkInfo } from "./door-api";
 
 export { AUTH_STRINGS } from "./auth-strings";
+export { doorApi } from "./door-api";
 
 const LOOPBACK = /^(localhost|([a-z0-9-]+\.)+localhost|127(\.\d{1,3}){3}|\[::1\])$/;
 const USERNAME = /^[a-z][a-z0-9._-]{1,31}$/;
@@ -165,7 +167,7 @@ export function SignInPage({
   plainHttp = false,
 }: {
   readonly i18n: I18n;
-  readonly api: AuthApi;
+  readonly api: DoorApi;
   readonly onDone: () => void;
   readonly signedOut?: boolean;
   readonly plainHttp?: boolean;
@@ -229,7 +231,7 @@ export function FirstRunPage({
   plainHttp = false,
 }: {
   readonly i18n: I18n;
-  readonly api: AuthApi;
+  readonly api: DoorApi;
   readonly onDone: () => void;
   readonly plainHttp?: boolean;
 }) {
@@ -351,7 +353,7 @@ export function SetupPage({
   plainHttp = false,
 }: {
   readonly i18n: I18n;
-  readonly api: AuthApi;
+  readonly api: DoorApi;
   readonly token: string;
   readonly onDone: () => void;
   readonly plainHttp?: boolean;

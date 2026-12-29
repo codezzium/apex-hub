@@ -14,8 +14,6 @@ export const SPACES_STRINGS = {
     "spaces.kind.personal": "Personal space",
     "spaces.kind.team.one": "Team · 1 member",
     "spaces.kind.team.other": "Team · {n} members",
-    "spaces.did.join": "You did not join {name}.",
-    "spaces.did.decline": "The invitation to {name} was not declined.",
   },
   tr: {
     "spaces.rail.label": "Alanlar",
@@ -32,7 +30,5 @@ export const SPACES_STRINGS = {
     "spaces.kind.personal": "Kişisel alan",
     "spaces.kind.team.one": "Takım · 1 üye",
     "spaces.kind.team.other": "Takım · {n} üye",
-    "spaces.did.join": "{name} takımına katılamadın.",
-    "spaces.did.decline": "{name} daveti reddedilemedi.",
   },
 } as const;

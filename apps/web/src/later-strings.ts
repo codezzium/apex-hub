@@ -1,5 +1,9 @@
 export const LATER_STRINGS = {
   en: {
+    "app.new.machines": "Open Machines",
+    "app.team.none": "You have no machine in this team yet",
+    "app.team.manage": "Open Machines: add one, or give yourself access on the card of one that is there.",
+    "app.team.ask": "These people can give you one: {names}.",
     "app.fork.title": "{title} (copy)",
     "app.fork.running": "Copying the session…",
     "app.fork.ready": "“{title}” is ready.",
@@ -154,6 +158,11 @@ export const LATER_STRINGS = {
     "app.new.past": "Bring in a past conversation",
   },
   tr: {
+    "app.new.machines": "Makineleri aç",
+    "app.team.none": "Bu takımda henüz makinen yok",
+    "app.team.manage":
+      "Makineler sayfasından bir makine ekle ya da oradaki birinin kartından kendine erişim ver.",
+    "app.team.ask": "Sana makine verebilecek kişiler: {names}.",
     "app.fork.title": "{title} (kopya)",
     "app.fork.running": "Oturum kopyalanıyor…",
     "app.fork.ready": "“{title}” hazır.",

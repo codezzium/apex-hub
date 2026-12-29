@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { AuthApi } from "./auth-api";
 import { AUTH_STRINGS } from "./auth-strings";
+import type { DoorApi } from "./door-api";
 import { loadWords } from "./late";
 import { FirstRunPage, isPlainHttp, PasswordDialog, SetupPage, SignInPage } from "./sign-in";
 
@@ -29,7 +30,7 @@ await loadWords(i18n);
 function fakeApi() {
   const calls: string[] = [];
   let failures = 0;
-  const api: AuthApi = {
+  const api: AuthApi & DoorApi = {
     state: async () => null,
     needsFirstRun: async () => true,
     firstRun: async (input) => {
