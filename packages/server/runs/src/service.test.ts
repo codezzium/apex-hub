@@ -1690,6 +1690,50 @@ describe("a machine that is away", () => {
     expect(status(w)).toBe("stopped");
   });
 
+  for (const [what, text, there] of [
+    ["was quiet", "say zero", (w: World) => answers(w) === 1 && status(w) === "ready"],
+    ["was working", "slow 60000", (w: World) => status(w) === "busy"],
+  ] as const) {
+    for (const answers of [true, false]) {
+      test(`a Claude that ${what} and vanishes before its link breaks ends as closed on a machine that ${answers ? "still answers" : "is gone too"}`, async () => {
+        const w = world();
+        const runs = hub(w, null);
+        say(runs, text);
+        await until(() => there(w), what);
+        const inspect = w.machine.inspect.bind(w.machine);
+        w.machine.inspect = async (runId) => {
+          if (!answers) {
+            throw new RunError("failed", "machine unreachable");
+          }
+          return { ...(await inspect(runId)), state: "lost", exitCode: null };
+        };
+        for (const runId of w.machine.runs.keys()) {
+          w.machine.lose(runId);
+        }
+        await until(() => notices(w, "run_ended").length === 1, "the end of the run");
+        expect(status(w)).toBe("stopped");
+        expect(notices(w, "run_ended")).toEqual([{ exitCode: null, reason: null }]);
+        expect(notices(w, "work_cut").map((notice) => notice.detail)).toEqual(
+          what === "was quiet" ? [] : [{ problem: "claude_cut_off", params: { machine: "?" } }],
+        );
+      });
+    }
+  }
+
+  test("a Claude that ends with an error is still told as failed", async () => {
+    const w = world();
+    const runs = hub(w, null);
+    say(runs, "say zero");
+    await until(() => answers(w) === 1 && status(w) === "ready", "the first answer");
+    for (const runId of w.machine.runs.keys()) {
+      w.machine.lose(runId);
+    }
+    await until(() => !runs.isLive(SESSION), "the end of the run");
+    await until(() => status(w) !== "ready", "a settled session");
+    expect(status(w)).toBe("failed");
+    expect(notices(w, "run_ended")).toEqual([{ exitCode: 137, reason: null }]);
+  });
+
   test("a refused key stays the reason when the machine then closes the door", async () => {
     const w = world();
     w.access = "open";

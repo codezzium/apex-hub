@@ -556,6 +556,10 @@ const en: Words = {
     "{machine} was restarted, so Claude's last work was cut off.",
     "A message that waits goes out by itself.",
   ],
+  claude_cut_off: [
+    "Claude on {machine} was closed from outside, for example by a shutdown, so its last work was cut off.",
+    "Write again and it goes on.",
+  ],
   hub_was_away: [
     "The hub was not connected to {machine} for 24 hours, so Claude there was closed and its work was cut off; your next message starts it again.",
     "A message that waits goes out by itself.",
@@ -1429,6 +1433,10 @@ const tr: Words = {
   machine_restarted: [
     "{machine} yeniden başladı, Claude'un son işi yarıda kaldı.",
     "Bekleyen mesaj varsa kendiliğinden gider.",
+  ],
+  claude_cut_off: [
+    "Claude {machine} makinesinde dışarıdan kapatıldı (örneğin makine kapanırken), son işi yarıda kaldı.",
+    "Yeniden yazınca devam eder.",
   ],
   hub_was_away: [
     "Hub {machine} makinesine 24 saat bağlı değildi; Claude kapatıldı, işi yarıda kaldı. Sonraki mesajın onu yeniden başlatır.",

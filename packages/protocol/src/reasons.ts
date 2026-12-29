@@ -480,6 +480,11 @@ export const REASONS = {
     "{machine} was restarted, so the last work of claude was cut off",
     ["machine"],
   ),
+  claude_cut_off: reason(
+    "machine_offline",
+    "claude on {machine} was closed from outside, so its last work was cut off",
+    ["machine"],
+  ),
   hub_was_away: reason(
     "machine_offline",
     "claude on {machine} was closed because no hub was connected to it for 24 hours",

@@ -1582,6 +1582,7 @@ export function createRuns(deps: RunsDeps): Runs {
         log.warn("cannot inspect an ended run", { runId: entry.runId, error });
       }
       const rebooted = vanishedRun && entry.cut;
+      const noTrace = end.kind === "ended" && exitCode === null && reason === null;
       const ran = end.kind === "ended" || (runById.get(entry.runId)?.out_offset ?? 0) > 0;
       const mended = end.kind === "ended" && (await mend(sessionId, entry, exitCode, reason));
       const refusal = end.kind === "ended" && !mended ? await whyDead(entry, exitCode, reason) : null;
@@ -1604,13 +1605,17 @@ export function createRuns(deps: RunsDeps): Runs {
         { exitCode, reason },
         ran && refusal === null && !mended && !leftAlone && !UNTOLD_ENDS.has(reason),
       );
-      if (leftAlone || (rebooted && worked)) {
+      if (leftAlone || ((rebooted || noTrace) && worked)) {
         const { machine } = whoOf(entry.grantId);
         hubEvent(
           sessionId,
           entry.runId,
           "work_cut",
-          noticeOf(refuse(leftAlone ? "hub_was_away" : "machine_restarted", { machine })),
+          noticeOf(
+            refuse(leftAlone ? "hub_was_away" : rebooted ? "machine_restarted" : "claude_cut_off", {
+              machine,
+            }),
+          ),
           true,
         );
       }
@@ -1625,7 +1630,7 @@ export function createRuns(deps: RunsDeps): Runs {
                 ? "starting"
                 : NEVER_STARTED.has(reason) ||
                     refusal !== null ||
-                    (reason === null && exitCode !== 0 && !rebooted && !mended)
+                    (reason === null && exitCode !== null && exitCode !== 0 && !rebooted && !mended)
                   ? "failed"
                   : "stopped",
             looping: false,
