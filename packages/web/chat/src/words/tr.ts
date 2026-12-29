@@ -327,6 +327,8 @@ export const CHAT_TR = {
   "chat.session.unread": "Okunmadı say",
   "chat.session.fork": "Kopyasını aç",
   "chat.session.changes": "Değişen dosyalar",
+  "chat.session.terminal": "Terminal",
+  "chat.session.terminal.key": "Terminal (Ctrl+`)",
   "chat.session.servers": "MCP sunucuları",
   "chat.session.stop": "Claude'u durdur",
   "chat.servers.failed": "{name} bağlanamadı",

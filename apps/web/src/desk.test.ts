@@ -15,11 +15,12 @@ import {
   placeDesk,
   readDesk,
   type Shown,
+  type TellsAbout,
   tabsOf,
   tabWith,
   type Zone,
 } from "./desk";
-import { putTab, resize } from "./desk-moves";
+import { putTab, putTerminal, resize } from "./desk-moves";
 
 const s = (id: string): Shown => ({ kind: "session", id });
 const kept = (...ids: string[]): Desk =>
@@ -170,11 +171,12 @@ describe("room", () => {
 });
 
 describe("keeping", () => {
-  const titles = (id: string): string | undefined => (id === "a" ? "Shop" : undefined);
+  const about: TellsAbout = (view) =>
+    view.kind === "session" && view.id === "a" ? { title: "Shop" } : undefined;
 
   test("the desk comes back as it was", () => {
     const desk = activate(put(openIn(kept("a", "b"), { kind: "machines" }), "b", "a", "right"), "");
-    const back = readDesk(JSON.parse(JSON.stringify(packDesk(desk, titles))));
+    const back = readDesk(JSON.parse(JSON.stringify(packDesk(desk, about))));
     expect(drawn(back)).toBe(drawn(desk));
     expect(activeTab(back)?.view).toEqual(s("b"));
     expect(tabWith(back, s("a"))?.title).toBe("Shop");
@@ -183,8 +185,8 @@ describe("keeping", () => {
 
   test("a new session page is not kept", () => {
     const desk = openIn(kept("a"), { kind: "new" });
-    expect(drawn(readDesk(packDesk(desk, titles)))).toBe("*[a]");
-    expect(readDesk(packDesk(openIn(EMPTY_DESK, { kind: "new" }), titles))).toEqual(EMPTY_DESK);
+    expect(drawn(readDesk(packDesk(desk, about)))).toBe("*[a]");
+    expect(readDesk(packDesk(openIn(EMPTY_DESK, { kind: "new" }), about))).toEqual(EMPTY_DESK);
   });
 
   test("what was damaged is left out", () => {
@@ -209,5 +211,62 @@ describe("keeping", () => {
     expect(drawn(readDesk(half))).toBe("*[a]");
     const twice = { tabs: [{ at: "#/s/a", kept: true }, { at: "#/s/a" }], current: "#/s/zz" };
     expect(drawn(readDesk(twice))).toBe("*[a]");
+  });
+});
+
+describe("terminals", () => {
+  const t = (id: string): Shown => ({ kind: "terminal", id });
+  const below = (desk: Desk, id: string, beside: string, height = 900): Desk =>
+    putTerminal(desk, t(id), groupOf(desk, beside), height);
+
+  test("the first opens below its chat with the smaller share, the next one beside it", () => {
+    const one = below(openIn(EMPTY_DESK, s("a")), "1", "a");
+    expect(groupsOf(one).map((group) => group.tabs.map((tab) => [hashOf(tab.view), tab.kept]))).toEqual([
+      [["#/s/a", true]],
+      [["#/t/1", true]],
+    ]);
+    const { splits } = placeDesk(one);
+    expect(splits[0]?.split).toMatchObject({ dir: "col", ratio: 0.62 });
+    expect(activeView(one)).toEqual(t("1"));
+    const two = below(one, "2", "a");
+    expect(groupsOf(two).map((group) => group.tabs.length)).toEqual([1, 2]);
+    expect(activeView(two)).toEqual(t("2"));
+  });
+
+  test("without the height for two it becomes a tab, and a looked at chat stays", () => {
+    const desk = below(openIn(EMPTY_DESK, s("a")), "1", "a", 400);
+    expect(groupsOf(desk)).toHaveLength(1);
+    expect(tabsOf(desk).map((tab) => hashOf(tab.view))).toEqual(["#/s/a", "#/t/1"]);
+  });
+
+  test("a session or a page never opens in the room of the terminals", () => {
+    const desk = below(openIn(EMPTY_DESK, s("a")), "1", "a");
+    const next = openIn(desk, s("b"));
+    expect(groupsOf(next).map((group) => group.tabs.map((tab) => hashOf(tab.view)))).toEqual([
+      ["#/s/a", "#/s/b"],
+      ["#/t/1"],
+    ]);
+    expect(activeView(next)).toEqual(s("b"));
+    const alone = openIn(openIn(EMPTY_DESK, t("1"), { kept: true }), s("a"));
+    expect(tabsOf(alone)).toHaveLength(2);
+  });
+
+  test("two terminals are two tabs, and they come back with their folders", () => {
+    const desk = below(below(kept("a"), "1", "a"), "2", "a");
+    const place = { grantId: "g1", cwd: "/srv/app" };
+    const back = readDesk(
+      JSON.parse(
+        JSON.stringify(
+          packDesk(desk, (view) => (view.kind === "terminal" ? { title: view.id, place } : undefined)),
+        ),
+      ),
+    );
+    expect(tabsOf(back).map((tab) => [hashOf(tab.view), tab.title, tab.place])).toEqual([
+      ["#/s/a", undefined, undefined],
+      ["#/t/1", "1", place],
+      ["#/t/2", "2", place],
+    ]);
+    const again = readDesk(packDesk(back, () => undefined));
+    expect(tabWith(again, t("2"))?.place).toEqual(place);
   });
 });

@@ -318,6 +318,7 @@ export interface ChatViewProps {
   readonly onServers?: () => void;
   readonly onChanges?: () => void;
   readonly changesOpen?: boolean;
+  readonly onTerminal?: () => void;
   readonly onHubCommand?: (name: HubSlashCommand, args: string) => void;
 }
 
@@ -400,6 +401,7 @@ const TopBar = memo(function TopBar({
   onServers,
   onChanges,
   changesOpen,
+  onTerminal,
   links,
   onDelete,
   onSettings,
@@ -418,6 +420,7 @@ const TopBar = memo(function TopBar({
   | "onServers"
   | "onChanges"
   | "changesOpen"
+  | "onTerminal"
   | "links"
   | "onDelete"
   | "onSettings"
@@ -431,6 +434,16 @@ const TopBar = memo(function TopBar({
   }
   const running = session.status !== "stopped" && session.status !== "failed";
   const claude: MenuItem[] = [
+    ...(onTerminal === undefined || !narrow || session.readOnly === true
+      ? []
+      : [
+          {
+            key: "terminal",
+            label: i18n.t("chat.session.terminal"),
+            icon: <SquareTerminal className="icon-sm" />,
+            onSelect: onTerminal,
+          },
+        ]),
     ...(onChanges === undefined || changesOpen !== undefined || session.readOnly === true
       ? []
       : [
@@ -607,6 +620,18 @@ const TopBar = memo(function TopBar({
               onClick={onSettings}
             >
               <Settings className="icon" />
+            </button>
+          </Tip>
+        )}
+        {narrow || onTerminal === undefined || session.readOnly === true ? null : (
+          <Tip label={i18n.t("chat.session.terminal.key")}>
+            <button
+              aria-label={i18n.t("chat.session.terminal")}
+              type="button"
+              className="btn btn-ghost btn-icon"
+              onClick={onTerminal}
+            >
+              <SquareTerminal className="icon" />
             </button>
           </Tip>
         )}
@@ -2803,6 +2828,7 @@ export function ChatView(props: ChatViewProps) {
           {...(props.onServers === undefined || !live ? {} : { onServers: props.onServers })}
           {...(props.onChanges === undefined ? {} : { onChanges: props.onChanges })}
           {...(props.changesOpen === undefined ? {} : { changesOpen: props.changesOpen })}
+          {...(props.onTerminal === undefined ? {} : { onTerminal: props.onTerminal })}
           links={props.links}
           onDelete={props.onDelete}
           {...(props.onSettings === undefined ? {} : { onSettings: props.onSettings })}

@@ -90,6 +90,12 @@ export const DESK_TOOLS = latePage(
   (page) => page.DESK_STRINGS,
 );
 
+export const TERMINAL_PAGE = latePage(
+  () => import("./terminal-page"),
+  "term",
+  (page) => page.TERMINAL_STRINGS,
+);
+
 const REASON_WORDS = latePage(
   () => import("./reason-words"),
   "problem",

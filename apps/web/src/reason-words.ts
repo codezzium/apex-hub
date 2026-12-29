@@ -504,6 +504,9 @@ const en: Words = {
     "Incus could not do it: {detail}",
     "Try again. If it stays, ask an admin to look at the machine.",
   ],
+  terminal_gone: ["This terminal is not open any more.", "Open a new one."],
+  terminals_full: ["{count} terminals are open already.", "Close one you no longer need, then try again."],
+  terminal_failed: ["The shell did not start on {machine}: {detail}", "Try again."],
   folder_missing: [
     "The project folder is missing on the machine or cannot be opened.",
     "Make the folder again, or start a session in another one.",
@@ -1372,6 +1375,9 @@ const tr: Words = {
     "Daha büyük bir boyut seç ya da container'da dosya sil.",
   ],
   incus_refused: ["Incus yapamadı: {detail}", "Yeniden dene. Sürerse bir adminden makineye bakmasını iste."],
+  terminal_gone: ["Bu terminal artık açık değil.", "Yenisini aç."],
+  terminals_full: ["Zaten {count} terminal açık.", "Kullanmadığın birini kapat, sonra yeniden dene."],
+  terminal_failed: ["{machine} makinesinde kabuk başlamadı: {detail}", "Yeniden dene."],
   folder_missing: [
     "Proje klasörü makinede yok ya da açılamıyor.",
     "Klasörü yeniden oluştur ya da başka bir klasörde oturum aç.",

@@ -42,7 +42,7 @@ export function serveHub(hub: Hub, options: ServeOptions): Bun.Server<HubSocketD
         });
       }
       const path = new URL(request.url).pathname;
-      if (path === "/ws") {
+      if (path === "/ws" || path.startsWith("/ws/")) {
         return hub.upgrade(request, server);
       }
       if (path.startsWith("/api/file/")) {

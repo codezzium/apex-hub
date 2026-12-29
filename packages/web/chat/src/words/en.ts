@@ -330,6 +330,8 @@ export const CHAT_EN = {
   "chat.session.unread": "Mark as unread",
   "chat.session.fork": "Open a copy",
   "chat.session.changes": "Changed files",
+  "chat.session.terminal": "Terminal",
+  "chat.session.terminal.key": "Terminal (Ctrl+`)",
   "chat.session.servers": "MCP servers",
   "chat.session.stop": "Stop Claude",
   "chat.servers.failed": "{name} did not connect",

@@ -12,6 +12,7 @@ import type { LaunchContext, LaunchHook, LaunchPlan } from "./launch";
 import type { Logger } from "./log";
 import type { OpDefinition, OpResult } from "./ops";
 import type { ServiceKey, StopHook } from "./services";
+import type { SocketRoute } from "./sockets";
 import type { TopicDefinition } from "./topics";
 
 export interface ModuleContext<S> {
@@ -40,6 +41,9 @@ export interface ModuleContext<S> {
   };
   readonly files: {
     register(def: FileRoute): void;
+  };
+  readonly sockets: {
+    register(route: SocketRoute): void;
   };
   readonly auth: {
     provider(name: string, def: AuthProvider): void;

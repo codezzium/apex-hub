@@ -4,7 +4,8 @@ import { createI18n, LOCALES } from "@apex-hub/web-kit";
 import { settleKit } from "@apex-hub/web-kit/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { doorOf, type PreviewAsk, PreviewLinks, previewLink } from "./previews";
+import { doorOf, previewLink } from "./preview-link";
+import { type PreviewAsk, PreviewLinks } from "./previews";
 import { PREVIEWS_STRINGS } from "./previews-strings";
 import { CHAT_STRINGS } from "./strings";
 

@@ -9,7 +9,7 @@ const HUB = `${PREFIX}-hub`;
 const M1 = `${PREFIX}-m1`;
 const M2 = `${PREFIX}-m2`;
 const JUMP = `${PREFIX}-jump`;
-const MACHINE_IMAGE = `${PREFIX}-machine:1`;
+const MACHINE_IMAGE = `${PREFIX}-machine:2`;
 const HUB_IMAGE = `${PREFIX}-hub:1`;
 const CACHE_VOLUME = `${PREFIX}-bun-cache`;
 const MARKER = "/tmp/apex-ssh-integration-ran";
@@ -18,9 +18,11 @@ const REQUIRED_SUITES = [
   "machine-runs",
   "machine-files",
   "machine-vault",
+  "machine-terminals",
   "server-runs",
   "server-attachments",
   "server-files",
+  "server-terminals",
   "server-control",
 ];
 
@@ -273,7 +275,7 @@ async function main(): Promise<number> {
         HUB,
         "sh",
         "-c",
-        `rm -f ${MARKER}; cd /work && bun test ${filter === undefined ? "" : `-t '${filter.replaceAll("'", "")}'`} ./packages/machine ./packages/server/runs ./packages/server/attachments ./packages/server/files ./apps/server/src/control.test.ts`,
+        `rm -f ${MARKER}; cd /work && bun test ${filter === undefined ? "" : `-t '${filter.replaceAll("'", "")}'`} ./packages/machine ./packages/server/runs ./packages/server/attachments ./packages/server/files ./packages/server/terminals ./apps/server/src/control.test.ts`,
       ],
       { stdout: "inherit", stderr: "inherit", stdin: "ignore" },
     );

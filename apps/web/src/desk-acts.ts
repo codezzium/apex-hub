@@ -8,6 +8,7 @@ import {
   groupWith,
   PANE_LEAST,
   type Shown,
+  type Tab,
   type Target,
   tabsOf,
   tabWith,
@@ -27,6 +28,7 @@ export interface DeskNeeds {
   readonly pickedTwice: (id: string) => boolean;
   readonly rename: (sessionId: string, title: string) => void;
   readonly noRoom: () => void;
+  readonly closing: (tabs: readonly Tab[]) => readonly Tab[];
 }
 
 export interface DeskActs {
@@ -80,11 +82,14 @@ export function createActs(needs: DeskNeeds): DeskActs {
     },
     onKeep: needs.keep,
     onClose(tabIds) {
-      moved(undefined);
-      change(
-        on((desk) => closeTabs(desk, tabIds)),
-        { after: focusComposer },
-      );
+      const ids = needs.closing(tabsOf(now()).filter((tab) => tabIds.includes(tab.id))).map(({ id }) => id);
+      if (ids.length > 0) {
+        moved(undefined);
+        change(
+          on((desk) => closeTabs(desk, ids)),
+          { after: focusComposer },
+        );
+      }
     },
     onPut(tabId, target) {
       const view = viewOf(tabId);

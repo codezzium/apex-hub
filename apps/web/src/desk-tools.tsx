@@ -12,15 +12,21 @@ import { isWorking, RESTING, type SidebarSession, tellsDone } from "@apex-hub/we
 import {
   Bot,
   Columns2,
+  Copy,
+  Keyboard,
   KeyRound,
+  List,
   type LucideIcon,
+  Maximize,
   Pencil,
   Pin,
+  Plus,
   Rows2,
   Server,
   ShieldCheck,
   SquarePen,
   SquareSplitHorizontal,
+  SquareTerminal,
   Users,
   X,
 } from "lucide-react";
@@ -28,6 +34,7 @@ import { type PointerEvent, type RefObject, useLayoutEffect, useRef, useState } 
 import { PANE_LEAST, type Shown, type Split, type Spot, type Tab } from "./desk";
 import type { DeskActs } from "./desk-acts";
 import type { DeskCarrier } from "./desk-carrier";
+import type { TerminalTab } from "./terminal-page";
 import { focusComposer } from "./use-desk";
 
 export { createActs } from "./desk-acts";
@@ -42,9 +49,18 @@ const PAGE_ICONS: Readonly<Record<Shown["kind"], LucideIcon>> = {
   machines: Server,
   team: Users,
   admin: ShieldCheck,
+  terminal: SquareTerminal,
 };
 
-function titleOf(i18n: I18n, tab: Tab, row: SidebarSession | undefined): string {
+function titleOf(
+  i18n: I18n,
+  tab: Tab,
+  row: SidebarSession | undefined,
+  terminal: TerminalTab | undefined,
+): string {
+  if (tab.view.kind === "terminal") {
+    return terminal?.title || tab.title || "Terminal";
+  }
   return tab.view.kind === "session"
     ? (row?.title ?? tab.title ?? "")
     : i18n.t(tab.view.kind === "new" ? "app.new.title" : `sidebar.${tab.view.kind}`);
@@ -159,6 +175,7 @@ export function TabBar({
   current,
   active,
   rows,
+  terminals,
   attended,
   carrier,
   others,
@@ -170,6 +187,7 @@ export function TabBar({
   readonly current: string;
   readonly active: boolean;
   readonly rows: ReadonlyMap<string, SidebarSession>;
+  readonly terminals: ReadonlyMap<string, TerminalTab>;
   readonly attended: ReadonlySet<string>;
   readonly carrier: DeskCarrier | null;
   readonly others: string | null;
@@ -188,6 +206,10 @@ export function TabBar({
     }
   }, [current, known]);
   const pick = (id: string): void => acts.onPick(id);
+  const terminalOf = ({ view }: Tab): TerminalTab | undefined =>
+    view.kind === "terminal" ? terminals.get(view.id) : undefined;
+  const chosenTab = tabs.find(({ id }) => id === current);
+  const terminalHere = chosenTab === undefined ? undefined : terminalOf(chosenTab);
   const step = (from: number, by: number): void => {
     const next = tabs[(from + by + tabs.length) % tabs.length];
     if (next !== undefined) {
@@ -203,9 +225,28 @@ export function TabBar({
       onSelect,
       disabled,
     });
+    const terminal = terminalOf(tab);
     const rest = tabs.filter((other) => other.id !== tab.id).map(({ id }) => id);
     const right = tabs.slice(chosen + 1).map(({ id }) => id);
     return [
+      ...(terminal === undefined
+        ? []
+        : [
+            {
+              key: "terminal",
+              items: [
+                item("terminal.new", <Plus className="icon-sm" />, terminal.onNew),
+                item("terminal.list", <List className="icon-sm" />, terminal.onList),
+                ...(tab.id === current
+                  ? [
+                      item("terminal.copy", <Copy className="icon-sm" />, () => terminal.onWish("copy")),
+                      item("terminal.keys", <Keyboard className="icon-sm" />, () => terminal.onWish("keys")),
+                      item("terminal.full", <Maximize className="icon-sm" />, () => terminal.onWish("full")),
+                    ]
+                  : []),
+              ],
+            },
+          ]),
       {
         key: "place",
         items: [
@@ -250,7 +291,7 @@ export function TabBar({
       >
         {tabs.map((tab, at) => {
           const row = tab.view.kind === "session" ? rows.get(tab.view.id) : undefined;
-          const title = titleOf(i18n, tab, row);
+          const title = titleOf(i18n, tab, row, terminalOf(tab));
           const on = tab.id === current;
           const Icon = PAGE_ICONS[tab.view.kind];
           return (
@@ -337,6 +378,18 @@ export function TabBar({
           );
         })}
       </div>
+      {terminalHere === undefined ? null : (
+        <Tip label={t("desk.terminal.new")}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon dtabs-split"
+            aria-label={t("desk.terminal.new")}
+            onClick={terminalHere.onNew}
+          >
+            <Plus className="icon-sm" />
+          </button>
+        </Tip>
+      )}
       {known < 2 ? null : (
         <Tip label={t("desk.right")}>
           <button
@@ -439,11 +492,18 @@ const BUSY =
   '.dialog, [role="menu"]:not([data-closed]), [aria-haspopup][aria-expanded="true"], [data-dragged]';
 const PAGE_SHARE = 0.9;
 
-export function watchTyping(): () => void {
+export function watchTyping(onTerminal: () => void): () => void {
   const onKey = (event: KeyboardEvent): void => {
     const from = event.target instanceof Element ? event.target : null;
     const { key, ctrlKey, altKey, metaKey, shiftKey } = event;
     if (event.defaultPrevented || event.isComposing || metaKey) {
+      return;
+    }
+    if (event.code === "Backquote" && ctrlKey && !altKey && !shiftKey) {
+      if (document.querySelector(BUSY) === null) {
+        event.preventDefault();
+        onTerminal();
+      }
       return;
     }
     if (key === "PageUp" || key === "PageDown") {

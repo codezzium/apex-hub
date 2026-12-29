@@ -5,6 +5,7 @@ import { defineServerModule } from "@apex-hub/server-kernel";
 import { RUNS } from "@apex-hub/server-runs";
 import { SESSIONS } from "@apex-hub/server-sessions";
 import { SPACE_CONSOLE } from "@apex-hub/server-spaces";
+import { TERMINALS } from "@apex-hub/server-terminals";
 import { z } from "zod";
 import { ADMIN, createAdminConsole } from "./admin";
 import logSql from "./migrations/0001-admin-log.sql" with { type: "text" };
@@ -19,7 +20,7 @@ export const adminModule = defineServerModule({
     id: "admin",
     phase: 1,
     core: true,
-    dependsOn: ["identity", "fleet", "sessions", "runs", "accounts", "spaces"],
+    dependsOn: ["identity", "fleet", "sessions", "runs", "terminals", "accounts", "spaces"],
   },
   migrations: [{ version: 1, name: "admin-log", sql: logSql }],
   setup(ctx) {
@@ -34,6 +35,7 @@ export const adminModule = defineServerModule({
       auth: ctx.services.use(AUTH),
       sessions: ctx.services.use(SESSIONS),
       runs: ctx.services.use(RUNS),
+      terminals: ctx.services.use(TERMINALS),
       accounts: ctx.services.use(ACCOUNTS),
       spaces: ctx.services.use(SPACE_CONSOLE),
       teamsOf: (userId) =>

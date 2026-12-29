@@ -144,7 +144,7 @@ export function Notice({
   );
 }
 
-export type LatePageName = "accounts" | "later" | "spaces" | "panels" | "desk";
+export type LatePageName = "accounts" | "later" | "spaces" | "panels" | "desk" | "terminal";
 
 export interface ChatShell {
   readonly i18n: I18n;
@@ -177,6 +177,7 @@ export interface ChatShell {
   readonly startNew: () => void;
   readonly toggleSidebar: () => void;
   readonly openSettings: () => void;
+  readonly openTerminal: ((sessionId: string) => void) | undefined;
 }
 
 export interface PaneDock {
@@ -298,6 +299,11 @@ export const ChatPane = memo(function ChatPane({
       openPanel({ sessionId, kind: "servers", port: asks.mcp(sessionId) });
     }
   }, [asks, sessionId, openPanel]);
+  const { openTerminal } = shell;
+  const onTerminal = useMemo(
+    () => (openTerminal === undefined ? undefined : () => openTerminal(sessionId)),
+    [openTerminal, sessionId],
+  );
   const worktree = useMemo(() => asks?.worktree(sessionId) ?? null, [asks, sessionId]);
   const openChanges = useCallback(() => {
     if (worktree !== null) {
@@ -605,6 +611,7 @@ export const ChatPane = memo(function ChatPane({
       {...(asks === undefined ? {} : { mentions: asks, outputs: asks, onServers, onRewind })}
       {...(worktree === null ? {} : { onChanges: dock?.onToggle ?? openChanges })}
       {...(dock === null ? {} : { changesOpen: dock.open })}
+      {...(onTerminal === undefined ? {} : { onTerminal })}
       {...(fileActions === undefined ? {} : { fileActions })}
       onFollow={onFollow}
       onDelete={onDelete}

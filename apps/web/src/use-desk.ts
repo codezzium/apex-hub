@@ -12,7 +12,7 @@ import {
   openIn,
   packDesk,
   readDesk,
-  type Titles,
+  type TellsAbout,
   type View,
   viewFromHash,
 } from "./desk";
@@ -83,13 +83,13 @@ export function useDesks({
   prefs,
   spaceId,
   spaces,
-  titles,
+  about,
   saves,
 }: {
   readonly prefs: LayoutPrefs;
   readonly spaceId: string | null;
   readonly spaces: ReadonlySet<string>;
-  readonly titles: Titles;
+  readonly about: TellsAbout;
   readonly saves: boolean;
 }): {
   readonly desk: Desk;
@@ -138,12 +138,12 @@ export function useDesks({
         at: desks.at,
         all: Object.fromEntries(
           Object.entries(desks.all).flatMap(([space, desk]) => {
-            const kept = packDesk(desk, titles);
+            const kept = packDesk(desk, about);
             return kept === null ? [] : [[space, kept]];
           }),
         ),
       }),
-    [desks, titles],
+    [desks, about],
   );
   useEffect(() => {
     if (saves) {
@@ -192,7 +192,9 @@ export function useRoom(box: RefObject<HTMLElement | null>, desk: Desk): Room {
 
 export function focusComposer(): void {
   if (!matchMedia("(pointer: coarse)").matches && document.querySelector(".dialog") === null) {
-    const box = document.querySelector<HTMLTextAreaElement>("[data-pane][data-active] .composer textarea");
+    const box = document.querySelector<HTMLTextAreaElement>(
+      "[data-pane][data-active] :is(.composer, .term-face) textarea",
+    );
     box?.focus({ preventScroll: true });
     if (box?.selectionEnd === 0) {
       box.setSelectionRange(box.value.length, box.value.length);

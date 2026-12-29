@@ -17,6 +17,7 @@ import { defineServerModule } from "@apex-hub/server-kernel";
 import { PROJECTIONS } from "@apex-hub/server-projections";
 import { RUNS } from "@apex-hub/server-runs";
 import { SESSIONS } from "@apex-hub/server-sessions";
+import { TERMINALS } from "@apex-hub/server-terminals";
 import { CLAUDE_UPDATES } from "@apex-hub/server-updates";
 import { z } from "zod";
 import { type Actor, createSpaceConsole, SPACE_CONSOLE } from "./console";
@@ -37,7 +38,7 @@ export const spacesModule = defineServerModule({
     id: "spaces",
     phase: 1,
     core: true,
-    dependsOn: ["identity", "fleet", "projections", "sessions", "runs", "accounts", "updates"],
+    dependsOn: ["identity", "fleet", "projections", "sessions", "runs", "terminals", "accounts", "updates"],
   },
   settings: z.strictObject({
     hostCheckHours: z.number().min(0).max(168).default(12),
@@ -50,6 +51,7 @@ export const spacesModule = defineServerModule({
       spaces: ctx.services.use(SPACES),
       sessions: ctx.services.use(SESSIONS),
       runs: ctx.services.use(RUNS),
+      terminals: ctx.services.use(TERMINALS),
       projections: ctx.services.use(PROJECTIONS),
       accounts: ctx.services.use(ACCOUNTS),
       now: () => ctx.clock.now(),

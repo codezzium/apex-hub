@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import type { Transport } from "@apex-hub/machine-ssh";
+import { fakeShells, withShell } from "@apex-hub/machine-terminals/testing";
 import { UploadResultSchema, uploadPath } from "@apex-hub/protocol";
 import { ACCOUNTS, type Accounts } from "@apex-hub/server-accounts";
 import { type MemoryVault, probeOutput, rateInfo } from "@apex-hub/server-accounts/testing";
@@ -38,6 +40,8 @@ export interface DevHubOptions {
   readonly accounts?: boolean;
   readonly probeMinutes?: number;
   readonly empty?: boolean;
+  readonly shell?: Transport;
+  readonly hostname?: string;
 }
 
 export interface DevHub {
@@ -138,7 +142,8 @@ export async function startDevHub(options: DevHubOptions): Promise<DevHub> {
   });
   const site = sampleSite();
   hub.service(FLEET).setConnector((target) => {
-    const machine = { ...fakeMachine(target.user, disk, recordOf), forward: site.forward };
+    const fake = { ...fakeMachine(target.user, disk, recordOf), forward: site.forward };
+    const machine = withShell(fake, options.shell ?? fakeShells());
     return troubledTransport(troubles, target, machine);
   });
   await hub.start();
@@ -160,7 +165,7 @@ export async function startDevHub(options: DevHubOptions): Promise<DevHub> {
   }
   userId = person.id;
   const open = (): DevHub => {
-    const server = serveHub(hub, { hostname: "127.0.0.1", port: options.port });
+    const server = serveHub(hub, { hostname: options.hostname ?? "127.0.0.1", port: options.port });
     return {
       url: server.url.toString(),
       hub,

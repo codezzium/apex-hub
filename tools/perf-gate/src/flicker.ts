@@ -955,6 +955,84 @@ const tabScenarios = (phone: boolean): readonly Scenario[] =>
           expect: `${shownBeside("Try the dev hub", "Long history")} && document.querySelector('[data-pane][data-active] .chat-list').textContent.includes('hello from this side')`,
         },
       ];
+const terminalButton = `[...document.querySelectorAll('.topbar button')].find((button) => button.getAttribute('aria-label') === 'Terminal')`;
+const terminalsShown = (panes: number, tabs: number) =>
+  `document.querySelectorAll('[data-pane]').length === ${panes} && document.querySelectorAll('.dtab').length === ${tabs} && document.querySelector('.term-face .xterm-screen') !== null && document.querySelector('.term-over, .term-note') === null`;
+const closeTerminals = `(async () => {
+  const ask = async (name, args) => (await (await fetch('/api/op/terminals.' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args, opId: crypto.randomUUID() }) })).json()).data;
+  for (const { id } of (await ask('list', {})).items) await ask('close', { id, sure: true });
+})()`;
+const restABit = `new Promise((done) => setTimeout(done, 400))`;
+const beforeTerminal = [
+  until(`document.querySelector('.toast-root') === null`, "the last notice to go"),
+  rail("Dev"),
+  emptyDesk,
+  row("Files and images"),
+  side,
+  typedHere("half a thought"),
+];
+const oneTerminal = [
+  ...beforeTerminal,
+  `${terminalButton}.click()`,
+  until(terminalsShown(2, 2), "the terminal"),
+  restABit,
+];
+const anotherTerminal = `[...document.querySelectorAll('[data-active] .dtabs-split')].find((button) => button.getAttribute('aria-label') === 'Burada yeni terminal').click()`;
+const terminalScenarios = (phone: boolean): readonly Scenario[] =>
+  phone
+    ? [
+        {
+          name: "terminal: open it",
+          setup: [rail("Dev"), row("Try the dev hub"), openSessionMenu],
+          act: menuEntry("Terminal"),
+          expect: `document.querySelector('.term-face .xterm-screen') !== null && document.querySelector('.term .topbar') !== null`,
+          after: [closeTerminals],
+        },
+      ]
+    : [
+        {
+          name: "terminal: open it below the chat",
+          setup: beforeTerminal,
+          act: `${terminalButton}.click()`,
+          expect: terminalsShown(2, 2),
+          after: [closeTerminals],
+        },
+        {
+          name: "terminal: a second one",
+          setup: oneTerminal,
+          act: anotherTerminal,
+          expect: terminalsShown(2, 3),
+          after: [closeTerminals],
+        },
+        {
+          name: "terminal: from one to the other",
+          setup: [...oneTerminal, anotherTerminal, until(terminalsShown(2, 3), "two terminals"), restABit],
+          act: `document.querySelector('[data-active] .dtab-a').click()`,
+          expect: terminalsShown(2, 3),
+          after: [closeTerminals],
+        },
+        {
+          name: "terminal: another session above it",
+          setup: oneTerminal,
+          act: visit("Long history"),
+          expect: terminalsShown(2, 3),
+          after: [closeTerminals],
+        },
+        {
+          name: "terminal: reload",
+          setup: oneTerminal,
+          reload: "session",
+          expect: terminalsShown(2, 2),
+          after: [closeTerminals],
+        },
+        {
+          name: "terminal: close it",
+          setup: oneTerminal,
+          act: `document.querySelector('[data-active] .dtab-x').click()`,
+          expect: `document.querySelectorAll('[data-pane]').length === 1 && document.querySelector('.term') === null`,
+          after: [closeTerminals],
+        },
+      ];
 const asideScenarios = (phone: boolean): readonly Scenario[] =>
   phone
     ? []
@@ -1897,7 +1975,7 @@ const phoneScenarios = (phone: boolean): readonly Scenario[] =>
           name: "the session menu while Claude works",
           setup: working("slow 200"),
           act: openSessionMenu,
-          expect: `${inMenu("Yeniden adlandır", "Arşivle", "Kopyasını aç", "Okunmadı say", "Değişen dosyalar", "Dışarıda yazılanları al", "MCP sunucuları", "Claude'u durdur", "Ayarlar", "Sil")} && document.querySelectorAll('.topbar-actions button').length === 1`,
+          expect: `${inMenu("Yeniden adlandır", "Arşivle", "Kopyasını aç", "Okunmadı say", "Terminal", "Değişen dosyalar", "Dışarıda yazılanları al", "MCP sunucuları", "Claude'u durdur", "Ayarlar", "Sil")} && document.querySelectorAll('.topbar-actions button').length === 1`,
           after: [openSessionMenu, ...stopAgain],
         },
         {
@@ -2036,6 +2114,7 @@ const everyWidth = (phone: boolean): readonly Scenario[] =>
     panelScenarios,
     asideScenarios,
     tabScenarios,
+    terminalScenarios,
     webScenarios,
     phoneScenarios,
     sideScenarios,
@@ -2286,9 +2365,18 @@ const answersScript = (ms: number) => `(() => {
       for (const run of list) run();
     },
   };
+  const inTurn = (run) => {
+    if (${ms} <= 0) {
+      deliver(run);
+      return;
+    }
+    const due = Math.max(performance.now() + ${ms}, last);
+    last = due;
+    setTimeout(() => deliver(run), due - performance.now());
+  };
   window.WebSocket = class extends Native {
     send(text) {
-      const frame = JSON.parse(text);
+      const frame = typeof text === 'string' ? JSON.parse(text) : {};
       const made = frame.t === 'req' ? answers.get(frame.op) : undefined;
       if (made === undefined) {
         super.send(text);
@@ -2299,16 +2387,10 @@ const answersScript = (ms: number) => `(() => {
       setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data })), made.ms);
     }
     set onmessage(fn) {
-      super.onmessage = (event) => {
-        const run = () => fn.call(this, event);
-        if (${ms} <= 0) {
-          deliver(run);
-          return;
-        }
-        const due = Math.max(performance.now() + ${ms}, last);
-        last = due;
-        setTimeout(() => deliver(run), due - performance.now());
-      };
+      super.onmessage = (event) => inTurn(() => fn.call(this, event));
+    }
+    set onclose(fn) {
+      super.onclose = (event) => inTurn(() => fn.call(this, event));
     }
   };
 })();`;
@@ -2502,11 +2584,13 @@ async function build(): Promise<void> {
   }
 }
 
-const chosen = latencies.flatMap((latency) =>
-  SCENARIOS.filter(({ name }) => only?.some((part) => name.includes(part)) ?? true).map((scenario) => ({
-    scenario,
-    latency,
-  })),
+const chosen = [false, true].flatMap((last) =>
+  latencies.flatMap((latency) =>
+    SCENARIOS.filter(
+      ({ name }) =>
+        name.includes("terminal: ") === last && (only?.some((part) => name.includes(part)) ?? true),
+    ).map((scenario) => ({ scenario, latency })),
+  ),
 );
 
 if (chosen.length === 0) {

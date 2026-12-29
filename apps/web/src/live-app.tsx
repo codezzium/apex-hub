@@ -56,6 +56,7 @@ import type { ClaudeAsks } from "./claude-asks";
 import type { CommandsSource } from "./commands";
 import { type Connection, isAway } from "./connection";
 import {
+  type About,
   activateGroup,
   activeGroup,
   activeView,
@@ -88,6 +89,7 @@ import {
   loadSignIn,
   SIDE_TOOLS,
   SPACES_PAGE,
+  TERMINAL_PAGE,
   useLate,
 } from "./late";
 import type { Appearance } from "./look";
@@ -97,6 +99,8 @@ import { tabTitle, useInFront, useReading, useTabTitle } from "./reading";
 import type { SessionQuestion, sessionActs } from "./session-acts";
 import { type SettingsSource, useSettings } from "./settings";
 import { freshDetail, type SpacesSource, useSpaceDetail, useSpaces } from "./spaces";
+import type { TerminalNeeds, TerminalTab } from "./terminal-page";
+import type { AskTerminals } from "./terminal-port";
 import { deskOf, focusComposer, useDesks, useRoom, withDesk, writeHash } from "./use-desk";
 import { accountNames, keepIds, sideRows } from "./view-model";
 import { useLanguage } from "./words";
@@ -107,6 +111,7 @@ const LIST_WAIT_MS = 2000;
 const NO_ACCOUNTS: readonly Account[] = [];
 const NO_GRANTS: readonly GrantSummary[] = [];
 const NO_ROWS: readonly SidebarSession[] = [];
+const NO_TERMINALS: ReadonlyMap<string, TerminalTab> = new Map();
 const SIDE_REM = 21.5;
 const TWICE_MS = 500;
 
@@ -134,6 +139,7 @@ export function LiveApp({
   admin,
   commands,
   asks,
+  terminals: askTerminals,
   connection,
 }: {
   readonly i18n: I18n;
@@ -149,6 +155,7 @@ export function LiveApp({
   readonly admin?: (page: typeof import("@apex-hub/web-admin/page")) => AdminApi;
   readonly commands?: CommandsSource;
   readonly asks?: ClaudeAsks;
+  readonly terminals?: AskTerminals;
 }) {
   const [prefs] = useState(() => givenPrefs ?? memoryPrefs());
   const [PasswordDialog, setPasswordDialog] = useState<PasswordForm | null>(null);
@@ -205,7 +212,17 @@ export function LiveApp({
   const narrow = useNarrow();
   const small = useSmall();
   const sessionsNow = hub.sessions;
-  const titles = useCallback((id: string) => sessionsNow.get(id)?.title, [sessionsNow]);
+  const [terminalTabs, setTerminalTabs] = useState(NO_TERMINALS);
+  const about = useCallback(
+    (shown: Shown): About | undefined => {
+      if (shown.kind === "session") {
+        const title = sessionsNow.get(shown.id)?.title;
+        return title === undefined ? undefined : { title };
+      }
+      return shown.kind === "terminal" ? terminalTabs.get(shown.id) : undefined;
+    },
+    [sessionsNow, terminalTabs],
+  );
   const {
     desk,
     latest: desksNow,
@@ -215,7 +232,7 @@ export function LiveApp({
     prefs,
     spaceId,
     spaces: useMemo(() => new Set(spaceList?.map(({ id }) => id)), [spaceList]),
-    titles,
+    about,
     saves: !small,
   });
   const view = activeView(desk);
@@ -245,10 +262,10 @@ export function LiveApp({
   const [listView, setListView] = useState(() => prefs.view());
   const [listOrder, setListOrder] = useState(() => prefs.order());
   const needsArchive = listView.show !== "active";
-  const currentId = view.kind === "session" ? view.id : null;
-  const feed = currentId === null ? undefined : hub.feeds.get(currentId);
-  const summary =
-    currentId === null ? undefined : (hub.sessions.get(currentId) ?? hub.archived.get(currentId));
+  const lastChat = useRef<string | null>(null);
+  if (view.kind === "session") {
+    lastChat.current = view.id;
+  }
   const covered = narrow && sidebarOpen;
   const deskBox = useRef<HTMLDivElement>(null);
   const room = useRoom(deskBox, desk);
@@ -259,6 +276,12 @@ export function LiveApp({
   const shownViews = layout.panes.flatMap(({ group }) => currentOf(group)?.view ?? []);
   const shownKey = shownViews.flatMap((shown) => (shown.kind === "session" ? [shown.id] : [])).join(" ");
   const shownIds = useMemo(() => (shownKey === "" ? [] : shownKey.split(" ")), [shownKey]);
+  const beside =
+    view.kind !== "terminal" ? null : (shownIds.find((id) => id === lastChat.current) ?? shownIds[0] ?? null);
+  const currentId = view.kind === "session" ? view.id : beside;
+  const feed = currentId === null ? undefined : hub.feeds.get(currentId);
+  const summary =
+    currentId === null ? undefined : (hub.sessions.get(currentId) ?? hub.archived.get(currentId));
   const inFront = useInFront();
   const here = useMemo(() => new Set(inFront && !covered ? shownIds : []), [inFront, covered, shownIds]);
   const shows = (kind: View["kind"]): boolean => shownViews.some((shown) => shown.kind === kind);
@@ -286,12 +309,19 @@ export function LiveApp({
   const sideTools = useLate(SIDE_TOOLS, base, true, live);
   const chatPanels = useLate(CHAT_PANELS, base, asks !== undefined && currentId !== null, live);
   const deskTools = useLate(DESK_TOOLS, base, !small, live);
+  const terminalPage = useLate(
+    TERMINAL_PAGE,
+    base,
+    tabsOf(desk).some((tab) => tab.view.kind === "terminal"),
+    live,
+  );
   const pages = {
     accounts: accountsPage,
     later: laterPages,
     spaces: spacesPage,
     panels: chatPanels,
     desk: deskTools,
+    terminal: terminalPage,
   };
   const latest = useRef(pages);
   latest.current = pages;
@@ -776,10 +806,10 @@ export function LiveApp({
   leave.current = () => {
     if (covered) {
       toggleSidebar();
-    } else if (currentId !== null) {
+    } else if (view.kind === "session") {
       go({ kind: "none" }, { focus: true });
     }
-    return covered || currentId !== null;
+    return covered || view.kind === "session";
   };
   useEffect(() => later?.watchChatEscape(() => leave.current()), [later]);
 
@@ -827,6 +857,47 @@ export function LiveApp({
     },
     [desksNow, setDesk],
   );
+  const preview = asks?.preview;
+  const terminalNeeds = useMemo<TerminalNeeds | null>(
+    () =>
+      askTerminals === undefined
+        ? null
+        : {
+            ask: askTerminals,
+            store,
+            said,
+            desks: desksNow,
+            moves,
+            box: deskBox,
+            change,
+            fail,
+            preview,
+            lastChat,
+          },
+    [askTerminals, store, desksNow, change, fail, preview],
+  );
+  const lateTerminal = terminalPage.page;
+  const terminals =
+    lateTerminal === null || terminalNeeds === null
+      ? null
+      : { page: lateTerminal, acts: lateTerminal.actsFor(terminalNeeds) };
+  const terminalIds = Object.values(desksNow.current.all)
+    .flatMap(tabsOf)
+    .flatMap(({ view: open }) => (open.kind === "terminal" ? [open.id] : []))
+    .join(" ");
+  const openTerminal = useMemo(
+    () =>
+      terminalNeeds === null
+        ? undefined
+        : (id: string) =>
+            withPage("terminal", () => TERMINAL_PAGE.ready()?.actsFor(terminalNeeds).openFor(id)),
+    [terminalNeeds, withPage],
+  );
+  const closing = useCallback(
+    (tabs: readonly Tab[]) =>
+      terminalNeeds === null ? tabs : (TERMINAL_PAGE.ready()?.actsFor(terminalNeeds).closing(tabs) ?? tabs),
+    [terminalNeeds],
+  );
   const tools = deskTools.page;
   const deskActs = useMemo(
     () =>
@@ -845,11 +916,20 @@ export function LiveApp({
         pickedTwice,
         rename: (id, title) => void store.rename(id, title).catch(refused("rename")),
         noRoom: () => toast.info(said.current.t("desk.noRoom"), { id: "desk:room" }),
+        closing,
       }) ?? null,
-    [tools, store, change, setDesk, desksNow, keep, pickedTwice, refused],
+    [tools, store, change, setDesk, desksNow, keep, pickedTwice, refused, closing],
   );
   const carrier = small ? null : (deskActs?.carrier ?? null);
-  useEffect(() => tools?.watchTyping(), [tools]);
+  const toTerminal = useRef<() => void>(() => undefined);
+  toTerminal.current = () => {
+    if (view.kind === "terminal") {
+      focusComposer();
+    } else if (currentId !== null) {
+      openTerminal?.(currentId);
+    }
+  };
+  useEffect(() => tools?.watchTyping(() => toTerminal.current()), [tools]);
   const startNew = useCallback(() => go({ kind: "new" }), [go]);
   const prefetchSession = useCallback((id: string) => store.open(id), [store]);
   const startIn = useCallback(
@@ -963,6 +1043,7 @@ export function LiveApp({
     view.kind === "team" ||
     view.kind === "admin" ||
     view.kind === "new" ||
+    view.kind === "terminal" ||
     starting;
   const AdminPage = adminPage.page?.AdminPage;
   const adminPort = useMemo(
@@ -1208,6 +1289,7 @@ export function LiveApp({
       startNew,
       toggleSidebar,
       openSettings,
+      openTerminal,
     }),
     [
       i18n,
@@ -1238,6 +1320,7 @@ export function LiveApp({
       startNew,
       toggleSidebar,
       openSettings,
+      openTerminal,
     ],
   );
   const body = (tab: Tab, groupId: string): ReactNode =>
@@ -1246,8 +1329,26 @@ export function LiveApp({
         shell={shell}
         sessionId={tab.view.id}
         here={here.has(tab.view.id)}
-        dock={!dockFor(tab.view.id) ? null : groupId === desk.active ? dockOn : dockOff}
+        dock={!dockFor(tab.view.id) ? null : tab.view.id === currentId ? dockOn : dockOff}
       />
+    ) : tab.view.kind === "terminal" ? (
+      terminals === null ? (
+        late(terminalPage)
+      ) : (
+        <terminals.page.TerminalPane
+          key={tab.view.id}
+          i18n={i18n}
+          seats={terminals.acts.seats}
+          id={tab.view.id}
+          active={groupId === desk.active}
+          barred={layout.bars}
+          onNew={terminals.acts.openNew}
+          onList={() => terminals.acts.onList()}
+          onInstead={terminals.acts.openInstead}
+          onClose={terminals.acts.close}
+          onToggleSidebar={toggleSidebar}
+        />
+      )
     ) : (
       page(tab.view)
     );
@@ -1277,6 +1378,7 @@ export function LiveApp({
       active={desk.active}
       narrow={room.narrow}
       rows={tabRows}
+      terminals={terminalTabs}
       attended={here}
       tools={tools}
       carrier={carrier}
@@ -1416,6 +1518,15 @@ export function LiveApp({
           onFork={panel.onFork}
         />
       )}
+      {terminals === null ? null : (
+        <terminals.page.TerminalRoom
+          i18n={i18n}
+          acts={terminals.acts}
+          ids={terminalIds}
+          live={live}
+          onTabs={setTerminalTabs}
+        />
+      )}
       {tuning && SettingsDialog !== undefined ? (
         <SettingsDialog
           i18n={i18n}
@@ -1439,7 +1550,11 @@ export function LiveApp({
       )}
       <Toaster
         closeLabel={i18n.t("app.close")}
-        position={chatting && !(sidebar !== null && isNarrow()) ? "top-right" : "bottom-right"}
+        position={
+          (chatting || view.kind === "terminal") && !(sidebar !== null && isNarrow())
+            ? "top-right"
+            : "bottom-right"
+        }
         {...(away ? { className: "toaster-lower" } : {})}
       />
     </>

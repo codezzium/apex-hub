@@ -10,6 +10,7 @@
   "dependencies": {
     "@apex-hub/machine-scripts": "workspace:*",
     "@apex-hub/machine-ssh": "workspace:*",
+    "@apex-hub/machine-terminals": "workspace:*",
     "@apex-hub/protocol": "workspace:*",
     "@apex-hub/server-accounts": "workspace:*",
     "@apex-hub/server-app": "workspace:*",

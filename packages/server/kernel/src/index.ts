@@ -12,4 +12,5 @@ export * from "./module";
 export * from "./ops";
 export * from "./registries";
 export * from "./services";
+export * from "./sockets";
 export * from "./topics";

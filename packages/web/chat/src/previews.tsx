@@ -1,5 +1,4 @@
 import {
-  localAddress,
   type PreviewPage,
   PreviewPageSchema,
   type PreviewShare,
@@ -13,6 +12,7 @@ import { type I18n, MenuAt, Popover, problemText, toast, toastProblem, useNarrow
 import { Copy, ExternalLink, Globe, Share2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { copyWords } from "./file-links";
+import { doorOf, previewLink } from "./preview-link";
 import { ShareDialog, type ShareWish } from "./share-dialog";
 import "./share-dialog.css";
 
@@ -26,18 +26,6 @@ export interface PreviewPort {
 
 const LINKS = ".log a[href], .log a[data-web]";
 const OWN = ".ev-user";
-
-export const doorOf = (link: string): string => `${location.origin}/open.html#${encodeURIComponent(link)}`;
-
-export function previewLink(
-  { address, hosts }: Pick<Previews, "address" | "hosts">,
-  web: string,
-): string | null {
-  const local = address === null ? null : localAddress(web, hosts);
-  return local === null || address === null
-    ? null
-    : `${address.replace("*", String(local.port))}${local.path}`;
-}
 
 interface Chosen {
   readonly link: string;

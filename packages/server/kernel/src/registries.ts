@@ -12,6 +12,7 @@ import type { Logger } from "./log";
 import type { ModuleContext, ServerModule } from "./module";
 import { createOpRegistry, type OpRegistry } from "./ops";
 import { createServiceRegistry, type ServiceRegistry, type StopHook } from "./services";
+import { createSocketRegistry, type SocketRegistry } from "./sockets";
 import { createTopicRegistry, type TopicRegistry } from "./topics";
 
 export interface Registries {
@@ -20,6 +21,7 @@ export interface Registries {
   readonly hooks: HookBus;
   readonly hosts: HostRegistry;
   readonly files: FileRegistry;
+  readonly sockets: SocketRegistry;
   readonly auth: AuthRegistry;
   readonly policy: Policy;
   readonly launch: LaunchRegistry;
@@ -36,6 +38,7 @@ export function createRegistries(log: Logger): Registries {
     hooks: createHookBus(log),
     hosts: createHostRegistry(log),
     files: createFileRegistry(),
+    sockets: createSocketRegistry(),
     auth: createAuthRegistry(log),
     policy: createPolicy(),
     launch: createLaunchRegistry(),
@@ -95,6 +98,9 @@ export function createModuleContext<S>(input: ContextInput<S>): ModuleContext<S>
     },
     files: {
       register: (def) => registries.files.register(id, def),
+    },
+    sockets: {
+      register: (route) => registries.sockets.register(id, route),
     },
     auth: {
       provider: (local, def) => registries.auth.provider(id, name(local), def),

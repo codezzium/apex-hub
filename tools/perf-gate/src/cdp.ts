@@ -102,6 +102,7 @@ export function freePort(): number {
 
 export interface ChromeOptions {
   readonly headed?: boolean;
+  readonly scale?: number;
   readonly hosts?: readonly string[];
 }
 
@@ -133,6 +134,7 @@ export async function launchChrome(
       "--disable-background-timer-throttling",
       "--disable-renderer-backgrounding",
       "--disable-backgrounding-occluded-windows",
+      ...(options.scale === undefined ? [] : [`--force-device-scale-factor=${options.scale}`]),
       "--window-size=1400,900",
       "--new-window",
       "about:blank",

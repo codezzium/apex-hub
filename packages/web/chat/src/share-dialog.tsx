@@ -17,7 +17,8 @@ import {
 import { Check, Copy, ExternalLink, Plus, TriangleAlert, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { copyText } from "./markdown";
-import { doorOf, type PreviewPort } from "./previews";
+import { doorOf } from "./preview-link";
+import type { PreviewPort } from "./previews";
 import { asRegex, firstPatterns } from "./share-patterns";
 
 export type ShareWish =

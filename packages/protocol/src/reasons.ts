@@ -430,6 +430,12 @@ export const REASONS = {
   link_dropped: reason("delivery_failed", "the connection to the hub dropped", []),
   not_kept: reason("delivery_failed", "the browser could not keep the message while the hub is away", []),
   hub_broken: reason("internal", "the hub answered {status}", ["status"]),
+  terminal_gone: reason("not_found", "this terminal is not open any more", []),
+  terminals_full: reason("conflict", "{count} terminals are open already; close one first", ["count"]),
+  terminal_failed: reason("internal", "the terminal did not start on {machine}: {detail}", [
+    "machine",
+    "detail",
+  ]),
   folder_missing: reason("conflict", "the project folder is missing on this machine or cannot be opened", []),
   unsafe: reason(
     "conflict",

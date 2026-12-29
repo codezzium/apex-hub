@@ -129,6 +129,8 @@ function startLive(i18n: I18n, root: Root, me: Me, api: AuthApi, prefs: LayoutPr
     files.leave();
     sendOnLeave(store.unsent(), (input, init) => fetch(input, init));
   });
+  const askTerminals = (op: string, args: object): Promise<unknown> =>
+    sync.request(`terminals.${op}`, args, { resend: true });
   const connection = watchConnection({
     sync,
     signedIn: () => api.state().then((current) => current !== null),
@@ -165,6 +167,7 @@ function startLive(i18n: I18n, root: Root, me: Me, api: AuthApi, prefs: LayoutPr
           admin={({ adminApi }) => adminApi((input, init) => fetch(input, init))}
           commands={commandsSource(sync, () => crypto.randomUUID())}
           asks={claudeAsks(sync, () => crypto.randomUUID())}
+          terminals={askTerminals}
         />
       </TooltipProvider>
     </StrictMode>,

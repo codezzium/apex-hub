@@ -390,7 +390,8 @@
           findings.push({ kind: "bounce", key, runs: describe });
         } else if (shown.length <= 3) {
           const corners = new Set(shown.map((run) => run.value.split(",").slice(0, 2).join(",")));
-          if (corners.size > 1 || (startsWith && endsWith)) {
+          const saysAnother = />button\.pin[[>]/.test(key) && startsWith !== endsWith;
+          if ((corners.size > 1 || (startsWith && endsWith)) && !saysAnother) {
             findings.push({ kind: "jump", key, runs: describe });
           }
         }

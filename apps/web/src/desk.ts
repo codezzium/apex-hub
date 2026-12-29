@@ -5,15 +5,25 @@ export type View =
   | { readonly kind: "machines" }
   | { readonly kind: "team" }
   | { readonly kind: "admin"; readonly path: string }
-  | { readonly kind: "session"; readonly id: string };
+  | { readonly kind: "session"; readonly id: string }
+  | { readonly kind: "terminal"; readonly id: string };
 
 export type Shown = Exclude<View, { readonly kind: "none" }>;
 
-export interface Tab {
+export interface Place {
+  readonly grantId: string;
+  readonly cwd: string;
+}
+
+export interface About {
+  readonly title?: string;
+  readonly place?: Place;
+}
+
+export interface Tab extends About {
   readonly id: string;
   readonly view: Shown;
   readonly kept: boolean;
-  readonly title?: string;
 }
 
 export interface Group {
@@ -72,14 +82,16 @@ export function viewFromHash(hash: string): View {
   if (admin !== null) {
     return { kind: "admin", path: admin[1] ?? "" };
   }
-  const match = /^#\/s\/([A-Za-z0-9_.-]{1,64})$/.exec(hash);
-  return match?.[1] === undefined ? NONE : { kind: "session", id: match[1] };
+  const [, kind, id] = /^#\/([st])\/([A-Za-z0-9_.-]{1,64})$/.exec(hash) ?? [];
+  return id === undefined ? NONE : { kind: kind === "t" ? "terminal" : "session", id };
 }
 
 export function hashOf(view: View): string {
   switch (view.kind) {
     case "session":
       return `#/s/${view.id}`;
+    case "terminal":
+      return `#/t/${view.id}`;
     case "admin":
       return `#/admin${view.path}`;
     case "accounts":
@@ -95,7 +107,9 @@ export const newId = (): string => Math.random().toString(36).slice(2, 10);
 export const isGroup = (branch: Branch): branch is Group => "tabs" in branch;
 
 export const sameView = (a: View, b: View): boolean =>
-  a.kind === b.kind && (a.kind !== "session" || (b.kind === "session" && a.id === b.id));
+  a.kind === b.kind && (!("id" in a) || ("id" in b && a.id === b.id));
+
+const onlyTerminals = (group: Group): boolean => group.tabs.every(({ view }) => view.kind === "terminal");
 
 function gather(branch: Branch | null, found: Group[]): Group[] {
   if (branch !== null) {
@@ -241,7 +255,11 @@ export function openIn(
       current: found.current === instead ? tab.id : found.current,
     }));
   }
-  const group = activeGroup(desk) ?? groupsOf(desk)[0];
+  const settled = activeGroup(desk) ?? groupsOf(desk)[0];
+  const group =
+    settled !== undefined && view.kind !== "terminal" && onlyTerminals(settled)
+      ? (groupsOf(desk).find((other) => !onlyTerminals(other)) ?? settled)
+      : settled;
   if (group === undefined) {
     const id = newId();
     return { root: { id, tabs: [tab], current: tab.id }, active: id };
@@ -284,21 +302,29 @@ export function placeDesk(desk: Desk): Placed {
   return { groups, splits };
 }
 
-export type Titles = (sessionId: string) => string | undefined;
+export type TellsAbout = (view: Shown) => About | undefined;
 
-interface PackedTab {
+interface PackedTab extends About {
   readonly at: string;
   readonly kept: boolean;
-  readonly title?: string;
 }
 
-export function packDesk(desk: Desk, titles: Titles): unknown {
+export function packDesk(desk: Desk, about: TellsAbout): unknown {
   const pack = (branch: Branch): unknown => {
     if (isGroup(branch)) {
       const tabs = branch.tabs.flatMap((tab): PackedTab[] => {
         const at = hashOf(tab.view);
-        const title = tab.view.kind === "session" ? (titles(tab.view.id) ?? tab.title) : undefined;
-        return at === "" ? [] : [{ at, kept: tab.kept, ...(title === undefined ? {} : { title }) }];
+        const { title = tab.title, place = tab.place } = about(tab.view) ?? {};
+        return at === ""
+          ? []
+          : [
+              {
+                at,
+                kept: tab.kept,
+                ...(title === undefined ? {} : { title }),
+                ...(place === undefined ? {} : { place }),
+              },
+            ];
       });
       const current = currentOf(branch);
       return {
@@ -315,6 +341,11 @@ export function packDesk(desk: Desk, titles: Titles): unknown {
 const field = (value: unknown, name: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
 
+function readPlace(value: unknown): Place | null {
+  const [grantId, cwd] = [field(value, "grantId"), field(value, "cwd")];
+  return typeof grantId === "string" && typeof cwd === "string" ? { grantId, cwd } : null;
+}
+
 export function readDesk(value: unknown): Desk {
   const seen = new Set<string>();
   let active = "";
@@ -325,15 +356,17 @@ export function readDesk(value: unknown): Desk {
       for (const entry of tabs) {
         const at = field(entry, "at");
         const view = viewFromHash(typeof at === "string" ? at : "");
-        const name = view.kind === "session" ? view.id : view.kind;
+        const name = "id" in view ? `${view.kind} ${view.id}` : view.kind;
         if (view.kind !== "none" && !seen.has(name) && seen.size < MOST_TABS) {
           seen.add(name);
           const title = field(entry, "title");
+          const place = readPlace(field(entry, "place"));
           kept.push({
             id: newId(),
             view,
             kept: field(entry, "kept") === true,
             ...(typeof title === "string" ? { title } : {}),
+            ...(place === null ? {} : { place }),
           });
         }
       }

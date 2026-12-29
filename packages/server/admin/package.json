@@ -15,6 +15,7 @@
     "@apex-hub/server-kernel": "workspace:*",
     "@apex-hub/server-runs": "workspace:*",
     "@apex-hub/server-sessions": "workspace:*",
+    "@apex-hub/server-terminals": "workspace:*",
     "@apex-hub/server-spaces": "workspace:*",
     "@apex-hub/server-store": "workspace:*",
     "zod": "4.6.7"

@@ -6,6 +6,7 @@
   "license": "FSL-1.1-ALv2",
   "exports": {
     ".": "./src/index.ts",
+    "./preview-link": "./src/preview-link.ts",
     "./panels": "./src/panels.ts",
     "./panels.css": "./src/panels.css",
     "./styles.css": "./src/styles.css",

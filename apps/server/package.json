@@ -26,6 +26,7 @@
     "@apex-hub/server-search": "workspace:*",
     "@apex-hub/server-sessions": "workspace:*",
     "@apex-hub/server-spaces": "workspace:*",
+    "@apex-hub/server-terminals": "workspace:*",
     "@apex-hub/server-updates": "workspace:*",
     "@apex-hub/server-store": "workspace:*",
     "hono": "5.0.0",
@@ -34,6 +35,7 @@
   "devDependencies": {
     "@apex-hub/core-transcript": "workspace:*",
     "@apex-hub/machine-runs": "workspace:*",
+    "@apex-hub/machine-terminals": "workspace:*",
     "@apex-hub/machine-scripts": "workspace:*",
     "@apex-hub/machine-ssh": "workspace:*",
     "@apex-hub/tool-fixture-module": "workspace:*",

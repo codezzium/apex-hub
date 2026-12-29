@@ -15,6 +15,7 @@ import { runsModule } from "@apex-hub/server-runs";
 import { searchModule } from "@apex-hub/server-search";
 import { sessionsModule } from "@apex-hub/server-sessions";
 import { spacesModule } from "@apex-hub/server-spaces";
+import { terminalsModule } from "@apex-hub/server-terminals";
 import { updatesModule } from "@apex-hub/server-updates";
 
 export type AnyServerModule = ServerModule<unknown>;
@@ -30,6 +31,7 @@ export const coreServerModules: readonly AnyServerModule[] = [
   attachmentsModule,
   filesModule,
   previewsModule,
+  terminalsModule,
   accountsModule,
   spacesModule,
   updatesModule,

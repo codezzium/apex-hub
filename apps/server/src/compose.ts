@@ -396,6 +396,18 @@ export async function composeHub(options: HubOptions): Promise<Hub> {
       if (principal === null) {
         return errorJson(refuse("signed_out", {}, { message: "unauthorized" }));
       }
+      const [, name = "", id = ""] =
+        /^\/ws\/([a-z][a-z0-9-]*)\/([^/]+)$/.exec(new URL(request.url).pathname) ?? [];
+      if (name !== "") {
+        const route = registries.sockets.find(name);
+        const host = route?.realm === principal.realm ? route.open(principal, id) : null;
+        if (host === null) {
+          return errorJson("not_found");
+        }
+        return server.upgrade(request, { data: { host } })
+          ? undefined
+          : errorJson("invalid", "the WebSocket upgrade failed");
+      }
       socketCounter += 1;
       if (server.upgrade(request, { data: { principal, socketId: socketCounter } })) {
         return undefined;

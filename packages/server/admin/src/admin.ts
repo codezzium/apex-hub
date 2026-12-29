@@ -13,6 +13,7 @@ import type { Runs } from "@apex-hub/server-runs";
 import type { Sessions } from "@apex-hub/server-sessions";
 import type { Actor, RemovalScope, SpaceConsole, SpaceOverview } from "@apex-hub/server-spaces";
 import type { Database } from "@apex-hub/server-store";
+import type { Terminals } from "@apex-hub/server-terminals";
 
 export interface PersonView {
   readonly id: string;
@@ -72,6 +73,7 @@ export interface AdminDeps {
   readonly auth: Auth;
   readonly sessions: Sessions;
   readonly runs: Runs;
+  readonly terminals: Pick<Terminals, "settleGrant">;
   readonly accounts: Accounts;
   readonly spaces: SpaceConsole;
   readonly teamsOf: (userId: string) => number;
@@ -283,12 +285,17 @@ export function createAdminConsole(deps: AdminDeps): AdminConsole {
               : [grant.machineName],
           ),
         );
+        const shells = await Promise.all(
+          grants.map(async (grant) =>
+            (await deps.terminals.settleGrant(grant.id)) ? [] : [grant.machineName],
+          ),
+        );
         const fromAccounts = await accounts.dropUser(userId);
         const fromSpaces = await spaces.dropPerson(userId);
         for (const session of list) {
           await sessions.purge(session.id);
         }
-        return [...running.flat(), ...fromSpaces.leftovers, ...fromAccounts.leftovers];
+        return [...running.flat(), ...shells.flat(), ...fromSpaces.leftovers, ...fromAccounts.leftovers];
       };
       try {
         const left = await fleet.cleaning(

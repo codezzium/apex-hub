@@ -64,6 +64,7 @@ Or do it yourself: you need Docker and [a few commands](#quick-start).
 - Search (Ctrl+K) over everything you and Claude said in all your sessions; a hit opens the conversation right at that message.
 - Conversations you had with Claude Code before the hub: `/resume` in a session, or **Bring in a past conversation** on the New session page, lists those on the machine. The one you pick comes in with its messages and goes on where it stopped.
 - [Sites on the machine](#sites-on-the-machine): a web server that Claude started opens from its link in the chat, and you can share one page, some pages or the whole site with people who have no account.
+- A terminal (``Ctrl+` ``) in the folder of the session, as a tab below the chat or beside it. Function keys, arrows, the mouse and the signs of your keyboard layout reach the program. A few keys stay with the browser, such as Ctrl+W; in Chrome and Edge the terminal gets those too in full screen. Programs run on while the browser is closed or the hub restarts, until you close the tab; for that a small `python3` process on the machine holds the shell. Without `python3` the terminal works too, but ends with the hub.
 - MCP servers: a sign when one did not connect or needs a sign-in, and a window to connect it again, sign in or switch it off.
 - [Files and images in the chat](#files-in-the-chat): pick, paste or drop them; Claude gets the file, not a wall of base64.
 - Claude accounts: add several, put them in order, and sessions move to the next account when one hits its usage limit.
@@ -75,7 +76,7 @@ Or do it yourself: you need Docker and [a few commands](#quick-start).
 ## Requirements
 
 - **The hub:** a Linux host with git, Docker and its Compose plugin. [Docker's own packages](https://docs.docker.com/engine/install/) include Compose; with Debian's packages install `docker.io` and `docker-compose`. Your user must be allowed to run `docker` (for example through the `docker` group). Docker Desktop works for trying it out.
-- **Machines:** Linux, reachable over SSH from the hub, with [Claude Code installed](https://code.claude.com/docs/en/setup) for the SSH user. The usual `setsid`, `mkfifo`, `tail` and `dd` must be on the path; every common distribution has them.
+- **Machines:** Linux, reachable over SSH from the hub, with [Claude Code installed](https://code.claude.com/docs/en/setup) for the SSH user. The usual `setsid`, `mkfifo`, `tail` and `dd` must be on the path; every common distribution has them. `python3` keeps terminals alive over a restart of the hub.
 - **HTTPS for other devices:** the sign-in cookie is `Secure`, so the hub works over plain HTTP only on `127.0.0.1`. See [Reaching the hub from other devices](#reaching-the-hub-from-other-devices).
 
 ## Quick start

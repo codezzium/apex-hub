@@ -10,6 +10,8 @@ import {
   LEAST_SHARE,
   newId,
   openIn,
+  PANE_LEAST,
+  placeDesk,
   replaced,
   type Shown,
   type Tab,
@@ -60,6 +62,30 @@ export function putTab(desk: Desk, view: Shown, { group: groupId, zone, index }:
     }),
     active: added.id,
   };
+}
+
+const TERMINAL_SHARE = 0.38;
+
+export function putTerminal(desk: Desk, view: Shown, beside: string | undefined, height: number): Desk {
+  const groups = groupsOf(desk);
+  const home = groups.find((group) => group.tabs.some((tab) => tab.view.kind === "terminal"));
+  if (home !== undefined) {
+    return putTab(desk, view, { group: home.id, zone: "center" });
+  }
+  const group = groups.find(({ id }) => id === beside);
+  if (group === undefined) {
+    return openIn(desk, view, { kept: true });
+  }
+  const kept = keepTab(desk, group.current);
+  if (height < 2 * PANE_LEAST.h) {
+    return putTab(kept, view, { group: group.id, zone: "center" });
+  }
+  const placed = putTab(kept, view, { group: group.id, zone: "bottom" });
+  const split = placeDesk(placed).splits.find(
+    ({ split: found }) => isGroup(found.b) && found.b.id === placed.active,
+  );
+  const share = Math.max(TERMINAL_SHARE, PANE_LEAST.h / height + 0.001);
+  return split === undefined ? placed : resize(placed, split.split.id, 1 - share);
 }
 
 export function resize(desk: Desk, splitId: string, ratio: number): Desk {

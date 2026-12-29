@@ -49,6 +49,7 @@ import { type ServiceKey, serviceKey } from "@apex-hub/server-kernel";
 import type { Projections } from "@apex-hub/server-projections";
 import type { Runs } from "@apex-hub/server-runs";
 import { hostBlock, type Session, type Sessions } from "@apex-hub/server-sessions";
+import type { Terminals } from "@apex-hub/server-terminals";
 import {
   CONTAINER_IMAGE,
   CONTAINER_USER,
@@ -189,6 +190,7 @@ export interface SpaceConsoleDeps {
   readonly spaces: Spaces;
   readonly sessions: Sessions;
   readonly runs: Runs;
+  readonly terminals: Pick<Terminals, "settleGrant">;
   readonly projections: Projections;
   readonly accounts: Accounts;
   readonly claudeUpdate?: (grantId: string) => ClaudeUpdate | null;
@@ -688,8 +690,9 @@ export function createSpaceConsole(deps: SpaceConsoleDeps): SpaceConsole {
       return await fleet.cleaning(grant.id, async () => {
         const stopped = await retireAll(sessions.ofGrant(grant.id));
         const settled = await runs.settleGrant(grant.id, STOP_WAIT_MS);
+        const closed = await deps.terminals.settleGrant(grant.id);
         const { failed } = await accounts.dropGrant(grant.id);
-        return failed > 0 || !settled || !stopped;
+        return failed > 0 || !settled || !stopped || !closed;
       });
     } catch {
       return true;

@@ -1,0 +1,23 @@
+{
+  "name": "@apex-hub/server-terminals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-ALv2",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@apex-hub/machine-ssh": "workspace:*",
+    "@apex-hub/machine-terminals": "workspace:*",
+    "@apex-hub/protocol": "workspace:*",
+    "@apex-hub/server-fleet": "workspace:*",
+    "@apex-hub/server-identity": "workspace:*",
+    "@apex-hub/server-kernel": "workspace:*",
+    "@apex-hub/server-sessions": "workspace:*",
+    "@apex-hub/server-store": "workspace:*",
+    "@xterm/addon-unicode11": "0.10.0-beta.331",
+    "@xterm/headless": "6.1.0-beta.335",
+    "zod": "4.6.7"
+  }
+}

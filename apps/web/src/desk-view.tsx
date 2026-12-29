@@ -5,6 +5,7 @@ import { currentOf, type Layout, type Tab } from "./desk";
 import type { DeskActs } from "./desk-acts";
 import type { DeskCarrier } from "./desk-carrier";
 import type { DESK_TOOLS } from "./late";
+import type { TerminalTab } from "./terminal-page";
 
 export interface DeskViewProps {
   readonly acts: DeskActs | null;
@@ -16,6 +17,7 @@ export interface DeskViewProps {
   readonly active: string;
   readonly narrow: ReadonlySet<string>;
   readonly rows: ReadonlyMap<string, SidebarSession>;
+  readonly terminals: ReadonlyMap<string, TerminalTab>;
   readonly attended: ReadonlySet<string>;
   readonly tools: ReturnType<typeof DESK_TOOLS.ready>;
   readonly carrier: DeskCarrier | null;
@@ -62,6 +64,7 @@ export function DeskView(props: DeskViewProps) {
                 current={group.current}
                 active={group.id === active}
                 rows={props.rows}
+                terminals={props.terminals}
                 attended={props.attended}
                 carrier={props.carrier}
                 others={panes.find((other) => other.group.id !== group.id)?.group.id ?? null}

@@ -119,6 +119,7 @@ describe("hub composition", () => {
       "projections",
       "runs",
       "sessions",
+      "terminals",
       "accounts",
       "updates",
       "spaces",
