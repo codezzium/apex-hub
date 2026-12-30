@@ -4,6 +4,7 @@ import { isSafeId } from "./runs";
 
 const LIST_HEAD = "/apex-past";
 const WHOLE_HEAD = "/apex-whole";
+const PLACE_HEAD = "/apex-place";
 const END = "/end";
 const NAME = "????????-????-????-????-????????????.jsonl";
 
@@ -47,10 +48,12 @@ END { out() }'
 leave
 `;
 
-export const WHOLE_RECORD_SCRIPT = `id=$1 most=$2 project=$3 found=
-if command -v cygpath >/dev/null 2>&1; then
+const AS_WRITTEN = `if command -v cygpath >/dev/null 2>&1; then
   case $project in -[a-z]-*) drive=\${project#-} drive=\${drive%%-*}; project="[$drive$(printf %s "$drive" | tr a-z A-Z)]--\${project#-?-}" ;; esac
-fi
+fi`;
+
+export const WHOLE_RECORD_SCRIPT = `id=$1 most=$2 project=$3 found=
+${AS_WRITTEN}
 for f in "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/$project/"$id".jsonl; do
   [ -f "$f" ] && found=$f
 done
@@ -63,6 +66,21 @@ if [ -n "$found" ]; then
   tail -c "$most" -- "$found" | LC_ALL=C sed -n -e '/^{"type":"\\(custom-title\\|ai-title\\)"/{p;d;}' -e 's/"type":"base64",\\("media_type":"[^"]*",\\)*"data":"[^"]*"/"type":"base64","data":""/g' -e 's/"base64":"[^"]*"/"base64":""/g' -e 's/"signature":"[^"]*"/"signature":""/g' ${ONLY_MESSAGES}
 fi
 printf '\\n${END}\\n'
+exit 0
+`;
+
+export const RECORD_PLACE_SCRIPT = `id=$1 project=$2 found= place=none
+${AS_WRITTEN}
+for f in "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/$project/"$id".jsonl; do
+  [ -f "$f" ] && found=$f
+done
+if [ -n "$found" ]; then
+  place=newest
+  for f in "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl; do
+    [ "$f" -nt "$found" ] && place=older
+  done
+fi
+printf '\\n${PLACE_HEAD} %s\\n' "$place"
 exit 0
 `;
 
@@ -142,6 +160,20 @@ export function wholeRecordCommand(id: string, folder: string): string {
     throw new ScriptError("a record needs its id and an absolute folder");
   }
   return remoteCommand(WHOLE_RECORD_SCRIPT, [id, String(WHOLE_BYTES), projectOf(folder)]);
+}
+
+export type RecordPlace = "newest" | "older" | "none";
+
+export function recordPlaceCommand(id: string, folder: string): string {
+  if (!isSafeId(id) || !folder.startsWith("/")) {
+    throw new ScriptError("a record needs its id and an absolute folder");
+  }
+  return remoteCommand(RECORD_PLACE_SCRIPT, [id, projectOf(folder)]);
+}
+
+export function parseRecordPlace(stdout: string): RecordPlace | null {
+  const place = /(?:^|\n)\/apex-place (newest|older|none)\n$/.exec(stdout)?.[1];
+  return place === "newest" || place === "older" || place === "none" ? place : null;
 }
 
 export function parsePast(stdout: string): PastRecords | "missing" | null {

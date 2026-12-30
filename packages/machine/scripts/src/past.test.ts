@@ -1,13 +1,15 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { copyFile, link, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   isProjectOf,
   type PastRecords,
   parsePast,
+  parseRecordPlace,
   pastCommand,
   projectOf,
+  recordPlaceCommand,
   type WholeStep,
   wholeRecordCommand,
   wholeRecordReader,
@@ -250,5 +252,42 @@ describe("one whole conversation", () => {
     expect(await whole(idOf(1), `${root}/empty`)).toEqual([{ kind: "none" }, { kind: "end" }]);
     expect(() => wholeRecordCommand("../x", shop())).toThrow();
     expect(() => wholeRecordCommand(idOf(1), "~/x")).toThrow();
+  });
+});
+
+describe("a record that is named in more than one folder", () => {
+  const place = async (id: string, folder: string) =>
+    parseRecordPlace(await run(recordPlaceCommand(id, folder)));
+  const fileIn = (folder: string, id: string): string =>
+    join(home, ".claude", "projects", writtenAs(projectOf(folder)), `${id}.jsonl`);
+  const [from, to] = ["/d/Oyunlar/village", "/d/Oyunlar/train"];
+
+  afterEach(async () => {
+    for (const folder of [from, to]) {
+      await rm(join(fileIn(folder, idOf(61)), ".."), { recursive: true, force: true });
+    }
+  });
+
+  test("may go on where it is the newest, also as a second name of the same file", async () => {
+    const [linked, copied] = [idOf(61), idOf(62)];
+    for (const id of [linked, copied]) {
+      await record(projectOf(from), id, [said(from)], 600);
+    }
+    await mkdir(join(fileIn(to, linked), ".."), { recursive: true });
+    await link(fileIn(from, linked), fileIn(to, linked));
+    await copyFile(fileIn(from, copied), fileIn(to, copied));
+    expect([await place(copied, to), await place(copied, from)]).toEqual(["newest", "newest"]);
+    await utimes(fileIn(to, copied), NOW - 60, NOW - 60);
+    expect([await place(linked, to), await place(linked, from)]).toEqual(["newest", "newest"]);
+    expect([await place(copied, to), await place(copied, from)]).toEqual(["newest", "older"]);
+    expect(await place(linked, "/d/Oyunlar/other")).toBe("none");
+    expect(await place(idOf(63), to)).toBe("none");
+  });
+
+  test("an answer that is cut off tells nothing", () => {
+    expect(parseRecordPlace("a greeting\n\n/apex-place older\n")).toBe("older");
+    expect(["", "/apex-place ol", "/apex-place other\n"].map(parseRecordPlace)).toEqual([null, null, null]);
+    expect(() => recordPlaceCommand("../x", to)).toThrow();
+    expect(() => recordPlaceCommand(idOf(1), "~/x")).toThrow();
   });
 });

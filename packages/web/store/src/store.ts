@@ -200,6 +200,7 @@ export interface HubStore {
     readonly grantId: string;
     readonly folder: string;
     readonly id: string;
+    readonly move?: boolean;
   }): Promise<SessionSummary>;
   setOptions(sessionId: string, options: SessionOptions): Promise<OptionsResult["later"]>;
   setFileMode(sessionId: string, mode: FileMode | null): Promise<void>;

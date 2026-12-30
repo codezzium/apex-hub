@@ -199,9 +199,10 @@ export const sessionsModule = defineServerModule({
         grantId: Id,
         folder: Folder.refine((path) => path.startsWith("/"), "the folder must be absolute"),
         id: z.string().regex(UUID),
+        move: z.boolean().default(false),
       }),
-      handler: ({ grantId, folder, id }, { principal }) =>
-        forks.next(principal.id, () => past.bring(principal.id, grantId, folder, id)),
+      handler: ({ grantId, folder, id, move }, { principal }) =>
+        forks.next(principal.id, () => past.bring(principal.id, grantId, folder, id, move)),
     });
     ctx.ops.register("lookOutside", {
       realm: "user",

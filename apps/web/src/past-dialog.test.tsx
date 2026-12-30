@@ -41,6 +41,7 @@ const talk = (n: number, more: Partial<PastConversation> = {}): PastConversation
   bytes: 2_300_000,
   at: NOW - n * HOUR,
   sessionId: null,
+  elsewhere: null,
   ...more,
 });
 
@@ -125,6 +126,47 @@ describe("the window of past conversations", () => {
     ]);
     await page.click(page.all(".past-row")[1]);
     expect(page.did).toEqual(["open:s_2"]);
+  });
+
+  test("one that the hub has in another folder says where, and comes here when it is chosen", async () => {
+    const asked: object[] = [];
+    let refuse: (error: unknown) => void = () => undefined;
+    const page = await show({
+      past: async () =>
+        listOf([
+          talk(1, { sessionId: "s_1", elsewhere: "/home/dev/village", startedIn: "/home/dev/village" }),
+          talk(2, { sessionId: "s_2", elsewhere: "/srv/shop" }),
+        ]),
+      bring: (input) => {
+        asked.push(input);
+        return asked.length === 1
+          ? new Promise((_resolve, reject) => {
+              refuse = reject;
+            })
+          : Promise.resolve({ id: "s_1", title: "İş 1" } as never);
+      },
+    });
+    expect(page.texts(".past-away")).toEqual([
+      "şu an village klasöründe; seçersen buraya taşınır",
+      "şu an /srv/shop klasöründe; seçersen buraya taşınır",
+    ]);
+    expect(page.all(".past-away")[0]?.title).toBe("/home/dev/village");
+    expect(page.texts(".past-where")).toEqual([]);
+    await page.click(page.all(".past-row")[0]);
+    expect(page.texts(".past-coming")).toEqual(["Buraya taşınıyor…"]);
+    await settleKit(() =>
+      refuse(
+        new HubError("conflict", "english", false, { problem: "record_older", params: { folder: SHOP } }),
+      ),
+    );
+    expect(page.texts(".past .problem")[0]).toContain(
+      "/home/dev/shop klasöründeki kopyası hub'dakinden eski",
+    );
+    expect(page.did).toEqual([]);
+    await page.click(page.all(".past-row")[0]);
+    expect(page.did).toEqual(["open:s_1"]);
+    const input = { grantId: "g1", folder: SHOP, id: talk(1).id, move: true };
+    expect(asked).toEqual([input, input]);
   });
 
   test("looks in one folder first and in all of them when asked", async () => {

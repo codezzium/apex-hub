@@ -41,6 +41,7 @@ import type { Database } from "@apex-hub/server-store";
 import { z } from "zod";
 import type { Place } from "./asks";
 import { copyHistory, endOf, forkedLine, joined, messageOf, type Unread, wordsOf } from "./forks";
+import { RESTING } from "./outside";
 
 export interface Session {
   readonly id: string;
@@ -110,6 +111,7 @@ export interface Sessions {
   create(userId: string, input: CreateInput): Session;
   fork(userId: string, sessionId: string, from: ForkInput): Promise<Forked>;
   bring(userId: string, input: BringInput): Promise<Session>;
+  move(userId: string, sessionId: string, cwd: string): Promise<Session>;
   holderOf(claudeSessionId: string): { readonly id: string; readonly userId: string } | null;
   grantFor(userId: string, grantId: string): Grant;
   placeOf(userId: string, sessionId: string): Place;
@@ -321,6 +323,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const setTitle = db.query<unknown, [string, number, string]>(
     "UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?",
   );
+  const setFolder = db.query<unknown, [string, string]>("UPDATE sessions SET cwd = ? WHERE id = ?");
   const setArchived = db.query<unknown, [number | null, string]>(
     "UPDATE sessions SET archived_at = ? WHERE id = ?",
   );
@@ -710,6 +713,31 @@ export function createSessions(deps: SessionsDeps): Sessions {
       seed(id, runs.storedCatalog(id));
       deps.changed(id, userId, "created");
       return view(own(userId, id));
+    },
+    async move(userId, sessionId, cwd) {
+      const rests = (): boolean =>
+        RESTING.has(projections.statusOf(sessionId)) && projections.get(sessionId)?.looping !== true;
+      const movable = (): Row => {
+        const row = own(userId, sessionId);
+        steerable(row);
+        if (row.archived_at !== null) {
+          throw refuse("session_archived");
+        }
+        if (!rests()) {
+          throw refuse("outside_busy");
+        }
+        return row;
+      };
+      if (movable().cwd === cwd) {
+        return view(own(userId, sessionId));
+      }
+      if (!(await runs.letRest(sessionId))) {
+        throw refuse("outside_busy");
+      }
+      movable();
+      setFolder.run(cwd, sessionId);
+      deps.changed(sessionId, userId, "updated");
+      return view(own(userId, sessionId));
     },
     holderOf: (claudeSessionId) => byRecord.get(claudeSessionId),
     grantFor,

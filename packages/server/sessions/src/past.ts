@@ -12,7 +12,11 @@ import {
   markOf,
   PAST_BYTES,
   parsePast,
+  parseRecordPlace,
   pastCommand,
+  projectOf,
+  type RecordPlace,
+  recordPlaceCommand,
   titleIn,
   WHOLE_BYTES,
   wholeRecordCommand,
@@ -42,13 +46,13 @@ const SHOWN_CHARS = 300;
 export interface PastDeps {
   readonly journal: Journal;
   readonly fleet: Pick<Fleet, "transportFor">;
-  readonly sessions: Pick<Sessions, "grantFor" | "holderOf" | "get" | "bring">;
+  readonly sessions: Pick<Sessions, "grantFor" | "holderOf" | "get" | "bring" | "move">;
   readonly now: () => number;
 }
 
 export interface Past {
   list(userId: string, grantId: string, folder: string | null): Promise<PastConversations>;
-  bring(userId: string, grantId: string, folder: string, id: string): Promise<Session>;
+  bring(userId: string, grantId: string, folder: string, id: string, move?: boolean): Promise<Session>;
 }
 
 interface Whole {
@@ -174,10 +178,39 @@ async function readWhole(
   return { lines: kept.slice(first).map(({ line }) => line), quietMs, title: titleIn(marks), cut };
 }
 
+const samePlace = (cwd: string, folder: string): boolean =>
+  cwd.startsWith("~") ? folder.endsWith(cwd.slice(1)) : projectOf(cwd) === projectOf(folder);
+
 export function createPast({ journal, fleet, sessions, now }: PastDeps): Past {
   const mine = (userId: string, id: string): string | null => {
     const holder = sessions.holderOf(id);
     return holder?.userId === userId ? holder.id : null;
+  };
+  const elsewhere = (session: Session, grantId: string, folder: string): boolean =>
+    session.grantId === grantId && !session.archived && !session.readOnly && !samePlace(session.cwd, folder);
+  const placeOf = async (grant: Grant, folder: string, id: string): Promise<RecordPlace> => {
+    const who = whoOf(grant);
+    const { stdout, lost } = await fleet
+      .transportFor(grant.id)
+      .exec(recordPlaceCommand(id, folder), { timeoutMs: LIST_WAIT_MS })
+      .catch((error: unknown) => {
+        throw machineRefusal(error, who);
+      });
+    const place = parseRecordPlace(stdout);
+    if (lost || place === null) {
+      throw refuse("machine_lost", { machine: who.machine });
+    }
+    return place;
+  };
+  const moved = async (userId: string, session: Session, folder: string, id: string): Promise<Session> => {
+    const grant = sessions.grantFor(userId, session.grantId);
+    const place = await placeOf(grant, folder, id);
+    if (place !== "newest") {
+      throw place === "older"
+        ? refuse("record_older", { folder })
+        : refuse("record_gone", { machine: grant.machineName });
+    }
+    return sessions.move(userId, session.id, folder);
   };
   const write = async (sessionId: string, runId: string, found: Outside, older: boolean): Promise<void> => {
     const { messages, from, to, events } = found;
@@ -232,6 +265,9 @@ export function createPast({ journal, fleet, sessions, now }: PastDeps): Past {
           return [];
         }
         placed.add(id);
+        const sessionId = mine(userId, id);
+        const session = sessionId === null || folder === null ? null : sessions.get(userId, sessionId);
+        const away = session !== null && session.cwd !== folder && elsewhere(session, grantId, place);
         return [
           {
             id,
@@ -241,7 +277,8 @@ export function createPast({ journal, fleet, sessions, now }: PastDeps): Past {
             startedIn: startedIn === place ? null : startedIn,
             bytes,
             at: now() - quietMs,
-            sessionId: mine(userId, id),
+            sessionId,
+            elsewhere: away ? session.cwd : null,
           },
         ];
       });
@@ -251,10 +288,11 @@ export function createPast({ journal, fleet, sessions, now }: PastDeps): Past {
         lost: new Set(spoken.flatMap(({ id }) => (placed.has(id) ? [] : [id]))).size,
       };
     },
-    async bring(userId, grantId, folder, id) {
+    async bring(userId, grantId, folder, id, move = false) {
       const known = mine(userId, id);
       if (known !== null) {
-        return sessions.get(userId, known);
+        const session = sessions.get(userId, known);
+        return move && elsewhere(session, grantId, folder) ? moved(userId, session, folder, id) : session;
       }
       if (sessions.holderOf(id) !== null) {
         throw refuse("record_taken");

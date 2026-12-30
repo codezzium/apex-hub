@@ -79,6 +79,10 @@ const en: Words = {
   outside_busy: ["Claude is working in this session now.", "Try again when it is done."],
   record_unread: ["Claude's record on {machine} could not be read, so the hub cannot tell what is new."],
   record_gone: ["Claude has no record of this conversation on {machine}."],
+  record_older: [
+    "The copy of this conversation in {folder} is older than the one in the hub, so the last messages would be lost.",
+    "Copy Claude's record there again, or open the session where it is.",
+  ],
   record_empty: ["Nobody wrote anything in this conversation."],
   record_taken: ["Another person has already brought this conversation into the hub."],
   no_past_list: ["{machine} did not send the list of conversations.", "Try again."],
@@ -960,6 +964,10 @@ const tr: Words = {
   outside_busy: ["Claude şu an bu oturumda çalışıyor.", "Bitince yeniden dene."],
   record_unread: ["{machine} makinesindeki Claude kaydı okunamadı; yeni bir şey var mı bilinmiyor."],
   record_gone: ["{machine} makinesinde bu konuşmanın Claude kaydı yok."],
+  record_older: [
+    "Bu konuşmanın {folder} klasöründeki kopyası hub'dakinden eski; taşınırsa son mesajlar kaybolurdu.",
+    "Claude'un kaydını oraya yeniden kopyala ya da oturumu olduğu yerde aç.",
+  ],
   record_empty: ["Bu konuşmada hiçbir şey yazılmamış."],
   record_taken: ["Bu konuşmayı başka biri zaten hub'a almış."],
   no_past_list: ["{machine} konuşmaların listesini göndermedi.", "Yeniden dene."],

@@ -2,6 +2,7 @@ import type { PastConversation, PastConversations, SessionSummary } from "@apex-
 import { fileSize } from "@apex-hub/web-chat";
 import {
   Dialog,
+  folderName,
   type I18n,
   type Problem,
   ProblemNote,
@@ -30,6 +31,7 @@ export interface PastPort {
     readonly grantId: string;
     readonly folder: string;
     readonly id: string;
+    readonly move?: boolean;
   }): Promise<SessionSummary>;
 }
 
@@ -41,6 +43,9 @@ const PAGE_SHARE = 0.9;
 const ID_CHARS = 8;
 
 const wordsOf = ({ title, asked, folder }: PastConversation): string => fold(`${title}\n${asked}\n${folder}`);
+
+const shortOf = (away: string, here: string): string =>
+  folderName(away) === folderName(here) ? away : folderName(away);
 
 export function matching(
   conversations: readonly PastConversation[],
@@ -124,13 +129,14 @@ export function PastDialog({
     if (coming !== null) {
       return;
     }
-    if (entry.sessionId !== null) {
+    const move = entry.elsewhere !== null;
+    if (entry.sessionId !== null && !move) {
       onOpen(entry.sessionId);
       return;
     }
     setComing(entry.id);
     setProblem(null);
-    port.bring({ grantId, folder: entry.folder, id: entry.id }).then(
+    port.bring({ grantId, folder: entry.folder, id: entry.id, ...(move ? { move } : {}) }).then(
       ({ id, title }) => {
         if (open.current) {
           onOpen(id);
@@ -146,7 +152,7 @@ export function PastDialog({
           setComing(null);
           setProblem(why);
         } else {
-          toastProblem(t("app.past.failed"), why);
+          toastProblem(t(move ? "app.past.stayed" : "app.past.failed"), why);
         }
       },
     );
@@ -261,7 +267,7 @@ export function PastDialog({
         )}
         <ul className="past-list" onKeyDown={onListKey}>
           {shown.map((entry) => {
-            const { id, title, asked, startedIn, bytes, at, sessionId } = entry;
+            const { id, title, asked, startedIn, bytes, at, sessionId, elsewhere } = entry;
             const name = title || asked || t("app.past.untitled");
             const where = scope === "all" ? entry.folder : null;
             return (
@@ -279,7 +285,7 @@ export function PastDialog({
                     {coming === id ? (
                       <span className="past-coming" role="status">
                         <LoaderCircle className="icon-xs spin" />
-                        {t("app.past.coming")}
+                        {t(elsewhere === null ? "app.past.coming" : "app.past.moving")}
                       </span>
                     ) : (
                       <>
@@ -287,7 +293,12 @@ export function PastDialog({
                         <time dateTime={new Date(at).toISOString()}>{relativeTime(i18n, now, at)}</time>
                         <span>{fileSize(i18n, bytes)}</span>
                         {where === null ? null : <span className="past-where mono">{where}</span>}
-                        {startedIn === null ? null : (
+                        {elsewhere === null ? null : (
+                          <span className="past-away" title={elsewhere}>
+                            {t("app.past.elsewhere", { folder: shortOf(elsewhere, entry.folder) })}
+                          </span>
+                        )}
+                        {startedIn === null || startedIn === elsewhere ? null : (
                           <span className="past-where">{t("app.past.startedIn", { folder: startedIn })}</span>
                         )}
                         {sessionId === null && now - at < FRESH_MS ? (

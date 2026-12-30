@@ -29,7 +29,7 @@ const READ_WAIT_MS = 30_000;
 export const LEFT_AFTER_MINUTES = 15;
 const GLANCE_PAGES = 4;
 const GLANCE_REST_MS = 3000;
-const RESTING: ReadonlySet<string | null> = new Set([null, "ready", "stopped", "failed", "limited"]);
+export const RESTING: ReadonlySet<string | null> = new Set([null, "ready", "stopped", "failed", "limited"]);
 
 export interface TakeInDeps {
   readonly journal: Journal;

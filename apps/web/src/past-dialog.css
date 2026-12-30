@@ -73,6 +73,7 @@
 
 .past-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   margin: 0;
   padding: 0;
@@ -85,6 +86,7 @@
 
 .past-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.125rem;
   width: 100%;
   padding: 0.5rem 0.625rem;
@@ -145,6 +147,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.past-away {
+  min-width: 0;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
 }
 
 .past-fresh {

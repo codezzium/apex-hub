@@ -21,6 +21,7 @@ interface Talk {
   readonly quietFor?: number;
   readonly title?: string;
   readonly turns: readonly (readonly [asked: string, answered: string | null])[];
+  readonly alsoIn?: Readonly<Record<string, "newest" | "older">>;
 }
 
 const linesOf = ({ turns, startedIn, folder = SHOP }: Talk): object[] => {
@@ -62,6 +63,7 @@ const start = async () => {
   const { ayse, mert, ayseGrant, mertGrant } = await people(hub);
   const talks: Talk[] = [];
   let lost = false;
+  const checked: string[] = [];
   const known = (id: string) => talks.find((talk) => talk.id === id);
   const project = ({ folder = SHOP }: Talk) => projectOf(folder);
   hub.service(FLEET).setConnector(() =>
@@ -69,8 +71,22 @@ const start = async () => {
       exec: async (command) => {
         const [, folder = ""] = / apex '([^']*)' '200' /.exec(command) ?? [];
         const here = folder === "~" ? "/home/dev" : folder;
-        const names = talks.filter((talk) => here === "" || project(talk) === projectOf(here));
-        const file = (talk: Talk) => `./${project(talk)}/${talk.id}.jsonl`;
+        const [, asked = "", place = ""] = / apex '([0-9a-f-]{36})' '(-[^']*)'$/.exec(command) ?? [];
+        if (asked !== "") {
+          const talk = known(asked);
+          const found =
+            talk === undefined
+              ? "none"
+              : project(talk) === place
+                ? "newest"
+                : (talk.alsoIn?.[place] ?? "none");
+          checked.push(place);
+          return { code: 0, signal: null, lost: false, stdout: `\n/apex-place ${found}\n`, stderr: "" };
+        }
+        const isIn = (talk: Talk, name: string) =>
+          project(talk) === name || talk.alsoIn?.[name] !== undefined;
+        const names = talks.filter((talk) => here === "" || isIn(talk, projectOf(here)));
+        const file = (talk: Talk) => `./${here === "" ? project(talk) : projectOf(here)}/${talk.id}.jsonl`;
         const stdout = [
           "/apex-past",
           ...(here === "/gone"
@@ -146,6 +162,18 @@ const start = async () => {
       { grantId: ayseGrant.id, folder, id },
       uuid(),
     );
+  const move = async (
+    id: string,
+    folder: string,
+    opId = uuid(),
+    userId = ayse.id,
+    grantId = ayseGrant.id,
+  ) => {
+    const { body } = await op(hub, userId, "sessions.bring", { grantId, folder, id, move: true }, opId);
+    return body.ok
+      ? (body.data as SessionView & { cwd: string })
+      : (body.err?.detail?.problem ?? body.err?.code ?? "refused");
+  };
   const refused = async (id: string, folder = SHOP, userId = ayse.id, grantId = ayseGrant.id) => {
     const { body } = await op(hub, userId, "sessions.bring", { grantId, folder, id }, uuid());
     return body.ok ? "brought" : (body.err?.detail?.problem ?? body.err?.code);
@@ -167,6 +195,8 @@ const start = async () => {
     talks,
     list,
     bring,
+    move,
+    checked,
     refused,
     rows,
     state,
@@ -363,6 +393,109 @@ describe("a conversation that began outside the hub", () => {
         token,
       );
       expect(Buffer.from(t.hub.db.serialize()).includes(token)).toBe(false);
+    },
+    LONG,
+  );
+
+  const TRAIN = "/home/dev/train";
+  const alsoIn = (state: "newest" | "older") => ({ alsoIn: { [projectOf(TRAIN)]: state } });
+
+  test(
+    "moves to the folder its record was put in, and claude goes on there with the same one",
+    async () => {
+      const t = await start();
+      const id = uuid();
+      t.talks.push(greeting(id, alsoIn("newest")));
+      const session = await t.bring(id);
+      t.w.machine.transcripts.set(id, [uuid()]);
+      await t.say(session.id, "say one");
+      await until(async () => said(await t.rows(session.id)).at(-1) === "one", "the first answer");
+      await until(async () => (await t.state(session.id)).status === "ready", "the rest");
+      expect((await t.list(SHOP)).conversations).toMatchObject([{ sessionId: session.id, elsewhere: null }]);
+      expect((await t.list(TRAIN)).conversations).toMatchObject([
+        { id, folder: TRAIN, sessionId: session.id, elsewhere: SHOP },
+      ]);
+      expect((await t.list()).conversations).toMatchObject([{ folder: SHOP, elsewhere: null }]);
+      expect(await t.bring(id, TRAIN)).toMatchObject({ id: session.id, cwd: SHOP });
+      const opId = uuid();
+      expect(await t.move(id, TRAIN, opId)).toMatchObject({ id: session.id, cwd: TRAIN });
+      expect(await t.move(id, TRAIN, opId)).toMatchObject({ id: session.id, cwd: TRAIN });
+      expect(await t.move(id, TRAIN)).toMatchObject({ id: session.id, cwd: TRAIN });
+      expect(t.checked).toEqual([projectOf(TRAIN)]);
+      expect([...t.w.machine.runs.values()].filter(({ exitCode }) => exitCode === null)).toHaveLength(0);
+      expect((await t.list(TRAIN)).conversations).toMatchObject([{ elsewhere: null }]);
+      expect(await data<SessionView[]>(t.hub, t.ayse.id, "sessions.list", {})).toHaveLength(1);
+      await t.say(session.id, "say two");
+      await until(
+        async () => said(await t.rows(session.id)).at(-1) === "two",
+        "the answer in the new folder",
+      );
+      const spec = [...t.w.machine.specs.values()].at(-1);
+      expect([spec?.cwd, spec?.argv.includes("--resume"), spec?.argv.includes(id)]).toEqual([
+        TRAIN,
+        true,
+        true,
+      ]);
+      expect(said(await t.rows(session.id)).slice(0, 2)).toEqual(["first question", "first answer"]);
+    },
+    LONG,
+  );
+
+  test(
+    "stays where it is when the record there is missing or older, when claude works, and when it is archived",
+    async () => {
+      const t = await start();
+      const [plain, older, busy, kept] = [uuid(), uuid(), uuid(), uuid()];
+      t.talks.push(
+        greeting(plain),
+        greeting(older, alsoIn("older")),
+        greeting(busy, alsoIn("newest")),
+        greeting(kept, alsoIn("newest")),
+      );
+      const sessions = new Map<string, string>();
+      for (const id of [plain, older, busy, kept]) {
+        sessions.set(id, (await t.bring(id)).id);
+        t.w.machine.transcripts.set(id, [uuid()]);
+      }
+      expect(await t.move(plain, TRAIN)).toBe("record_gone");
+      expect(await t.move(older, TRAIN)).toBe("record_older");
+      const working = sessions.get(busy) ?? "";
+      await t.say(working, "slow 60000");
+      await until(async () => (await t.state(working)).status === "busy", "claude at work");
+      expect(await t.move(busy, TRAIN)).toBe("outside_busy");
+      await data(
+        t.hub,
+        t.ayse.id,
+        "sessions.archive",
+        { sessionId: sessions.get(kept), archived: true },
+        uuid(),
+      );
+      const listed = (await t.list(TRAIN)).conversations.map(({ id, elsewhere }) => [id, elsewhere]);
+      expect(listed).toContainEqual([kept, null]);
+      expect(listed).toContainEqual([busy, SHOP]);
+      expect(await t.move(kept, TRAIN)).toMatchObject({ cwd: SHOP, archived: true });
+      for (const id of [plain, older, busy, kept]) {
+        expect(t.hub.service(SESSIONS).peek(sessions.get(id) ?? "")?.cwd).toBe(SHOP);
+      }
+    },
+    LONG,
+  );
+
+  test(
+    "is not moved by another person, nor to the folder it is already in under another name",
+    async () => {
+      const t = await start();
+      const [theirs, home] = [uuid(), uuid()];
+      t.talks.push(greeting(theirs, alsoIn("newest")), greeting(home));
+      await t.bring(theirs);
+      expect(await t.move(theirs, TRAIN, uuid(), t.mert.id, t.mertGrant.id)).toBe("record_taken");
+      const session = await t.bring(home);
+      t.hub.db.run("UPDATE sessions SET cwd = '~/shop' WHERE id = ?", [session.id]);
+      expect((await t.list(SHOP)).conversations).toContainEqual(
+        expect.objectContaining({ id: home, elsewhere: null }),
+      );
+      expect(await t.move(home, SHOP)).toMatchObject({ cwd: "~/shop" });
+      expect(t.checked).toEqual([]);
     },
     LONG,
   );

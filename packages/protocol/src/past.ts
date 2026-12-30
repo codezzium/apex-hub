@@ -9,6 +9,7 @@ export const PastConversationSchema = z.object({
   bytes: z.number().nonnegative(),
   at: z.number(),
   sessionId: z.string().nullable(),
+  elsewhere: z.string().nullable().default(null),
 });
 export type PastConversation = z.infer<typeof PastConversationSchema>;
 

@@ -67,6 +67,11 @@ export const REASONS = {
   outside_busy: reason("conflict", "claude works in this session; try again when it is done", []),
   record_unread: reason("internal", "claude's record on {machine} could not be read", ["machine"]),
   record_gone: reason("not_found", "claude has no record of this session on {machine}", ["machine"]),
+  record_older: reason(
+    "conflict",
+    "claude's record of this conversation in {folder} is older than the one the session goes on with",
+    ["folder"],
+  ),
   record_empty: reason("conflict", "claude's record holds no messages", []),
   record_taken: reason("conflict", "this conversation is open in the hub for another person", []),
   no_past_list: reason("internal", "{machine} sent no list of conversations", ["machine"]),
