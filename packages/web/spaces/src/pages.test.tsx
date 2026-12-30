@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   type ErrorDetail,
   HubError,
+  type MachineEdited,
   type ProbeResult,
   type SpaceDetail,
   type SpaceGrant,
@@ -79,7 +80,7 @@ const machine = (id: string, name: string, grants: SpaceMachine["grants"] = []):
   grants,
 });
 
-function fakePort(probe: ProbeResult[]) {
+function fakePort(probe: ProbeResult[], edits: Partial<MachineEdited>[] = []) {
   const calls: string[] = [];
   let made = false;
   let cloned = false;
@@ -128,6 +129,15 @@ function fakePort(probe: ProbeResult[]) {
     pinHostKey: async (machineId, user, fingerprint) => {
       calls.push(`pin ${machineId} ${user} ${fingerprint}`);
       return { state: "ok" };
+    },
+    editMachine: async (machineId, { trusted = [], ...input }) => {
+      calls.push(`edit ${machineId} ${JSON.stringify(input)} ${trusted.join(" ")}`.trim());
+      return {
+        machine: machine(machineId, input.name ?? "ev"),
+        unreached: null,
+        otherComputer: false,
+        ...edits.shift(),
+      };
     },
     removeMachine: async (machineId, confirm) => {
       calls.push(`removeMachine ${machineId} ${confirm ?? "-"}`);
@@ -1002,7 +1012,7 @@ describe("space pages", () => {
   test("a name that no longer resolves gets the words of a machine that is already there", async () => {
     const { told } = await troubled({ problem: "probe_no_host", params: { host: "ev.lan", port: 22 } }, []);
     expect(told()).toBe(
-      "Hub şu an ev.lan adını bulamıyor.Makine açık mı? Adresi değiştiyse kaldırıp yeni adresle yeniden ekle.",
+      "Hub şu an ev.lan adını bulamıyor.Makine açık mı? Adresi değiştiyse bu karttaki kalemle yenisini yaz.",
     );
   });
 
@@ -1159,6 +1169,102 @@ describe("space pages", () => {
     await act(async () => confirm?.querySelector("form")?.requestSubmit());
     await settle();
     expect(calls.at(-1)).toBe("removeGrant g1 mert → mert");
+  });
+
+  const openEdit = async (detail: SpaceDetail, edits: Partial<MachineEdited>[] = []) => {
+    const { port, calls } = fakePort([], edits);
+    let changed = 0;
+    const container = await render(
+      <MachinesPage
+        i18n={i18n}
+        port={port}
+        detail={detail}
+        meId="u1"
+        onChanged={() => {
+          changed += 1;
+        }}
+        onFailed={() => undefined}
+      />,
+    );
+    const pencil = container.querySelector<HTMLElement>('button[aria-label$="makinesini düzenle"]');
+    await click(pencil);
+    const dialog = () => document.body.querySelector('[role="dialog"]');
+    const inputs = () => [...(dialog()?.querySelectorAll("input") ?? [])];
+    const save = () => button(dialog() ?? document.body, "Kaydet");
+    const submit = async () => {
+      await act(async () => dialog()?.querySelector("form")?.requestSubmit());
+      await settle();
+    };
+    return { calls, pencil, dialog, inputs, save, submit, changes: () => changed };
+  };
+
+  test("a machine gets a new name from its card, and only the name is sent", async () => {
+    const { calls, dialog, inputs, save, submit, changes } = await openEdit(team);
+    expect(inputs().map((input) => input.value)).toEqual(["lab", "10.0.0.5", "2200", "ops@jump.example.com"]);
+    expect(save()?.disabled).toBe(true);
+    await type(inputs()[0], "  ");
+    expect(dialog()?.textContent).toContain("Bir ad yaz.");
+    expect(save()?.disabled).toBe(true);
+    await type(inputs()[0], " Ev bilgisayarı ");
+    expect(save()?.disabled).toBe(false);
+    await submit();
+    expect(calls).toEqual(['edit m1 {"name":"Ev bilgisayarı"}']);
+    expect([dialog(), changes()]).toEqual([null, 1]);
+  });
+
+  test("a new address asks before another computer is used, and the access is checked after it", async () => {
+    const presented = { type: "ssh-ed25519", fingerprint: "SHA256:other", key: "AAAA" };
+    const { calls, dialog, inputs, save, submit } = await openEdit(team, [
+      {
+        unreached: { state: "host_key", hop: "10.0.0.9:22", hopName: "10.0.0.9", presented },
+        otherComputer: true,
+      },
+    ]);
+    await type(inputs()[1], "root@10.0.0.9");
+    expect(dialog()?.textContent).toContain("Makine kullanıcısı mert olarak kalır. Yalnız adresi yaz.");
+    expect(save()?.disabled).toBe(true);
+    await type(inputs()[1], "mert@10.0.0.9");
+    await type(inputs()[2], "");
+    await type(inputs()[3], "");
+    await submit();
+    const sent = 'edit m1 {"address":{"user":"mert","hostName":"10.0.0.9","proxyJump":[]}}';
+    expect(calls).toEqual([sent]);
+    expect(dialog()?.textContent).toContain("10.0.0.9, lab adıyla kullandığın bilgisayar değil.");
+    expect(dialog()?.textContent).toContain("SHA256:other");
+    await click(button(dialog() ?? document.body, "Bu bilgisayarı kullan"));
+    expect(calls).toEqual([sent, `${sent} SHA256:other`, "checkGrant g1"]);
+    expect(dialog()).toBeNull();
+  });
+
+  test("a pasted ssh line fills the fields, and an address that does not answer keeps the dialog open", async () => {
+    const { calls, dialog, inputs, submit, changes } = await openEdit(team, [
+      {
+        unreached: {
+          state: "unreachable",
+          message: "timed out",
+          reason: { problem: "probe_timeout", params: { host: "10.0.0.7", port: 23 } },
+        },
+      },
+    ]);
+    const pasted = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(pasted, { clipboardData: { getData: () => "ssh -J a@b.example.com mert@10.0.0.7 -p 23" } });
+    await act(async () => inputs()[1]?.dispatchEvent(pasted));
+    expect(inputs().map((input) => input.value)).toEqual(["lab", "10.0.0.7", "23", "a@b.example.com"]);
+    await submit();
+    expect(calls).toHaveLength(1);
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "10.0.0.7 cevap vermedi.Makine açık mı, 23 portu açık mı? Hiçbir şey değişmedi.",
+    );
+    expect(inputs()[1]?.value).toBe("10.0.0.7");
+    expect(changes()).toBe(0);
+  });
+
+  test("a container only gets a name, and a member sees no pencil", async () => {
+    const boxed = team.machines.map((entry) => ({ ...entry, kind: "container" as const }));
+    const { inputs } = await openEdit({ ...team, machines: boxed });
+    expect(inputs().map((input) => input.value)).toEqual(["lab"]);
+    act(() => root?.unmount());
+    expect((await openEdit({ ...team, canManage: false })).pencil).toBeNull();
   });
 
   test("an SSH address is read as user@host, with a pasted ssh -J command or a port after a colon", () => {

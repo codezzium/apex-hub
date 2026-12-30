@@ -77,6 +77,9 @@ export const spacesModule = defineServerModule({
         spacesChanged: (userIds) => {
           void ctx.hooks.emit("spacesChanged", { userIds });
         },
+        sessionState: (sessionId) => {
+          void ctx.hooks.emit("sessionState", { sessionId });
+        },
       },
     });
     ctx.services.provide(SPACE_CONSOLE, console);
@@ -196,16 +199,25 @@ export const spacesModule = defineServerModule({
     op("setRole", z.strictObject({ spaceId: Id, userId: Id, role: SpaceRoleSchema }), (args, userId) =>
       console.setRole(userId, args.spaceId, args.userId, args.role),
     );
+    const address = {
+      hostName: z.string().min(1).max(253),
+      port: z.number().int().min(1).max(65535).optional(),
+      proxyJump: z.array(z.string().min(1).max(300)).max(4).optional(),
+    };
     op(
       "addMachine",
-      z.strictObject({
-        spaceId: Id,
-        name: z.string().min(1).max(64),
-        hostName: z.string().min(1).max(253),
-        port: z.number().int().min(1).max(65535).optional(),
-        proxyJump: z.array(z.string().min(1).max(300)).max(4).optional(),
-      }),
+      z.strictObject({ spaceId: Id, name: z.string().min(1).max(64), ...address }),
       ({ spaceId, ...input }, userId) => console.addMachine(userId, spaceId, input),
+    );
+    op(
+      "editMachine",
+      z.strictObject({
+        machineId: Id,
+        name: z.string().min(1).max(64).optional(),
+        address: z.strictObject({ user: OsUser, ...address }).optional(),
+        trusted: z.array(z.string().min(1).max(200)).max(8).optional(),
+      }),
+      ({ machineId, ...input }, userId) => console.editMachine(userId, machineId, input),
     );
     op(
       "checkMachine",

@@ -302,6 +302,13 @@ export const ProbeResultSchema = z.discriminatedUnion("state", [
 ]);
 export type ProbeResult = z.infer<typeof ProbeResultSchema>;
 
+export const MachineEditedSchema = z.object({
+  machine: SpaceMachineSchema,
+  unreached: ProbeResultSchema.nullable(),
+  otherComputer: z.boolean().default(false),
+});
+export type MachineEdited = z.infer<typeof MachineEditedSchema>;
+
 export const RemovalPreviewSchema = z.object({
   busy: z.number(),
   looping: z.number(),

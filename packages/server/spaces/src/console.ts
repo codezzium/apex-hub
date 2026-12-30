@@ -12,6 +12,7 @@ import {
   type HostUpkeep,
   HostUpkeepSchema,
   HubError,
+  type MachineEdited,
   type MemberInfo,
   POOL_CPUS,
   POOL_MEM_GB,
@@ -38,6 +39,7 @@ import {
   type Fleet,
   type Grant,
   type Machine,
+  type MachineAddress,
   type MachineFacts,
   MachineNameTaken,
   machineRefusal,
@@ -93,6 +95,12 @@ export interface AddMachineArgs {
   readonly hostName: string;
   readonly port?: number;
   readonly proxyJump?: readonly string[];
+}
+
+export interface EditMachineArgs {
+  readonly name?: string;
+  readonly address?: MachineAddress & { readonly user: string };
+  readonly trusted?: readonly string[];
 }
 
 export interface AddGrantArgs {
@@ -156,6 +164,7 @@ export interface SpaceConsole {
   addMachine(userId: string, spaceId: string, input: AddMachineArgs): Promise<SpaceMachine>;
   checkMachine(userId: string, machineId: string, osUser: string): Promise<ProbeResult>;
   pinHostKey(userId: string, machineId: string, osUser: string, fingerprint: string): Promise<ProbeResult>;
+  editMachine(userId: string, machineId: string, input: EditMachineArgs): Promise<MachineEdited>;
   removeMachine(actor: Actor, machineId: string, confirm: string | undefined): Promise<RemovalResult>;
   markHubHost(machineId: string, isHubHost: boolean): SpaceMachine;
   addGrant(userId: string, input: AddGrantArgs): Promise<GrantAdded>;
@@ -199,6 +208,7 @@ export interface SpaceConsoleDeps {
     grantAdded(grantId: string, userId: string): void;
     grantRemoved(grantId: string, userId: string): void;
     spacesChanged(userIds: readonly string[]): void;
+    sessionState(sessionId: string): void;
   };
 }
 
@@ -230,6 +240,14 @@ const OS_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 const STOP_WAIT_MS = 8000;
 const WORKING: ReadonlySet<string> = new Set(["busy", "background", "starting", "waiting_answer"]);
 const MANAGERS: ReadonlySet<SpaceRole> = new Set(["owner", "admin"]);
+
+function sameAddress(machine: Machine, { hostName, port = 22, proxyJump = [] }: MachineAddress): boolean {
+  return (
+    machine.hostName === hostName &&
+    (machine.port ?? 22) === port &&
+    machine.proxyJump.join(",") === proxyJump.join(",")
+  );
+}
 
 export function createSpaceConsole(deps: SpaceConsoleDeps): SpaceConsole {
   const { fleet, users, spaces, sessions, runs, projections, accounts } = deps;
@@ -1100,8 +1118,11 @@ export function createSpaceConsole(deps: SpaceConsoleDeps): SpaceConsole {
 
   const probesOf = (userId: string, machineId: string) => {
     const machine = fleet.machine(machineId);
-    const host = machine?.hostName ?? machine?.name ?? "?";
-    const key = JSON.stringify([userId, host.toLowerCase(), machine?.port ?? 22]);
+    return probesAt(userId, machine?.hostName ?? machine?.name ?? "?", machine?.port ?? 22);
+  };
+
+  const probesAt = (userId: string, host: string, port: number) => {
+    const key = JSON.stringify([userId, host.toLowerCase(), port]);
     const since = deps.now() - PROBE_REST_MS;
     for (const [entry, times] of refusedProbes) {
       if ((times.at(-1) ?? 0) < since) {
@@ -1145,6 +1166,20 @@ export function createSpaceConsole(deps: SpaceConsoleDeps): SpaceConsole {
       }
     }
     return found;
+  };
+
+  const refuseManagerJump = ({ proxyJump = [] }: MachineAddress): void => {
+    if (proxyJump.some((hop) => hop.trim().toLowerCase().startsWith(`${INCUS_MANAGER}@`))) {
+      throw refuse("incus_user_jump", { user: INCUS_MANAGER });
+    }
+  };
+
+  const named = <T>(name: string, work: () => T): T => {
+    try {
+      return work();
+    } catch (error) {
+      throw error instanceof MachineNameTaken ? refuse("machine_name_taken", { name }) : error;
+    }
   };
 
   const console: SpaceConsole = {
@@ -1293,9 +1328,7 @@ export function createSpaceConsole(deps: SpaceConsoleDeps): SpaceConsole {
     },
     async addMachine(userId, spaceId, input) {
       managed(person(userId), spaceId);
-      if (input.proxyJump?.some((hop) => hop.trim().toLowerCase().startsWith(`${INCUS_MANAGER}@`)) === true) {
-        throw refuse("incus_user_jump", { user: INCUS_MANAGER });
-      }
+      refuseManagerJump(input);
       let machine: Machine;
       try {
         machine = await fleet.addMachine({ spaceId, ...input });
@@ -1313,6 +1346,50 @@ export function createSpaceConsole(deps: SpaceConsoleDeps): SpaceConsole {
       }
       notify(spaceId);
       return machineView(machine);
+    },
+    async editMachine(userId, machineId, { name, address, trusted = [] }) {
+      const machine = managedMachine(person(userId), machineId);
+      refuseUnfinished([machine]);
+      const wanted = name === undefined || name === machine.name ? null : name;
+      const moves = address !== undefined && !sameAddress(machine, address);
+      if (wanted !== null) {
+        named(wanted, () => fleet.checkName(machine.spaceId, wanted, machineId));
+      }
+      if (moves) {
+        if (machine.kind === "container") {
+          throw refuse("bad_host", { address: address.hostName });
+        }
+        refuseManagerJump(address);
+        const { rest, refused } = probesAt(userId, address.hostName, address.port ?? 22);
+        if (rest !== null) {
+          throw refuse("probe_rest", rest);
+        }
+        const { user, ...route } = address;
+        const { result, otherComputer } = await fleet.moveMachine(machineId, route, user, trusted);
+        if (result.state !== "ok") {
+          if (result.state === "auth_failed") {
+            refused();
+          }
+          return { machine: machineView(requireMachine(machineId)), unreached: result, otherComputer };
+        }
+        for (const grant of fleet.grantsOn(machineId)) {
+          fleet.setAway(grant.id, null);
+        }
+      }
+      if (wanted !== null) {
+        named(wanted, () => fleet.renameMachine(machineId, wanted));
+      }
+      const edited = requireMachine(machineId);
+      if (moves || wanted !== null) {
+        notifyMachine(edited);
+        for (const container of fleet.containersOn(machineId)) {
+          notifyMachine(container);
+        }
+        for (const session of wanted === null ? [] : sessionsIn({ machineId })) {
+          deps.emit.sessionState(session.id);
+        }
+      }
+      return { machine: machineView(edited), unreached: null, otherComputer: false };
     },
     async checkMachine(userId, machineId, osUser) {
       managedMachine(person(userId), machineId);

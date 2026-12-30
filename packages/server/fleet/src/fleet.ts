@@ -129,6 +129,13 @@ function keyRefuser(error: unknown): HopRef | null {
 
 const NO_ROUTE: Route = { port: null, proxyJump: [] };
 
+interface Trial {
+  readonly configPath: string;
+  readonly pins: (hop: HopRef) => readonly PinnedKey[] | undefined;
+  readonly used: ReadonlySet<string>;
+  readonly accepted: Map<string, { readonly key: PresentedKey; readonly own: boolean }>;
+}
+
 const HOST_BLOCK =
   /^Host \S+\n(?: {2}(?:HostName|Port|User|ProxyJump|IdentityFile|IdentitiesOnly|BatchMode) [^\s][^\n]*\n)+$/;
 
@@ -176,6 +183,7 @@ export interface ConnectTarget {
   readonly machineId: string;
   readonly alias: string;
   readonly user: string;
+  readonly configPath: string;
   readonly pins: (hop: HopRef) => readonly PinnedKey[];
 }
 
@@ -197,12 +205,27 @@ export interface AddMachineInput {
   readonly proxyJump?: readonly string[];
 }
 
+export type MachineAddress = Pick<AddMachineInput, "hostName" | "port" | "proxyJump">;
+
+export interface Moved {
+  readonly result: ProbeResult;
+  readonly otherComputer: boolean;
+}
+
 export interface Fleet {
   readonly hubId: string;
   readonly sshDir: string;
   identity(spaceId: string): Promise<HubIdentity>;
   dropIdentity(spaceId: string): Promise<void>;
   addMachine(input: AddMachineInput): Promise<Machine>;
+  checkName(spaceId: string, name: string, machineId?: string): void;
+  renameMachine(machineId: string, name: string): Machine;
+  moveMachine(
+    machineId: string,
+    address: MachineAddress,
+    user: string,
+    trusted: readonly string[],
+  ): Promise<Moved>;
   machine(id: string): Machine | null;
   pinHostKey(
     machineId: string,
@@ -283,6 +306,7 @@ export class PoolLimitReached extends Error {
   }
 }
 
+const MOST_HOPS = 6;
 const MACHINE_NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]{0,63}$/u;
 const OS_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 
@@ -540,6 +564,12 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
   const insertMachine = db.query<unknown, [string, string, string, string, string, number]>(
     "INSERT INTO machines (id, space_id, name, ssh_alias, host_name, created_at) VALUES (?, ?, ?, ?, ?, ?)",
   );
+  const setName = db.query<unknown, [string, string]>(
+    "UPDATE machines SET name = ? WHERE id = ? AND removed_at IS NULL",
+  );
+  const setHostName = db.query<unknown, [string, string]>(
+    "UPDATE machines SET host_name = ? WHERE id = ? AND removed_at IS NULL",
+  );
   const setHubHost = db.query<unknown, [number, string]>("UPDATE machines SET is_hub_host = ? WHERE id = ?");
   const insertContainer = db.query<
     unknown,
@@ -676,6 +706,9 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
   const pinsFor = db.query<{ key_type: string; fingerprint: string }, [string, string]>(
     "SELECT key_type, fingerprint FROM host_keys WHERE machine_id = ? AND hop = ?",
   );
+  const keysOf = db.query<{ hop: string; fingerprint: string; own: number | null }, [string]>(
+    "SELECT hop, fingerprint, own FROM host_keys WHERE machine_id = ?",
+  );
   const dropKeys = db.query<unknown, [string, string]>(
     "DELETE FROM host_keys WHERE machine_id = ? AND hop = ?",
   );
@@ -750,16 +783,14 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
     }
   };
 
-  const jumpName = (alias: string): string | null => {
-    const last = routes.get(alias)?.proxyJump.at(-1);
-    return last === undefined ? null : jumpHost(last);
+  const targetOf = (machine: MachineRow, route = routes.get(machine.ssh_alias) ?? NO_ROUTE) => {
+    const last = machine.kind === "container" ? undefined : route.proxyJump.at(-1);
+    return {
+      name: machine.name,
+      alias: machine.ssh_alias,
+      jump: last === undefined ? null : jumpHost(last),
+    };
   };
-
-  const targetOf = (machine: MachineRow) => ({
-    name: machine.name,
-    alias: machine.ssh_alias,
-    jump: machine.kind === "container" ? null : jumpName(machine.ssh_alias),
-  });
 
   const pausedAt = new Map<string, number>();
 
@@ -810,20 +841,22 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
     return store.remote === null ? transport : gatedTransport(transport, store.settled);
   };
 
-  const reach = (machine: MachineRow, user: string, reconnect: boolean): Transport => {
+  const reach = (machine: MachineRow, user: string, reconnect: boolean, trial?: Trial): Transport => {
     const parent = machine.parent_id === null ? null : machineById.get(machine.parent_id);
     const owners = parent === null ? [machine.id] : [machine.id, parent.id];
-    const pins = (hop: HopRef): readonly PinnedKey[] =>
+    const pinned = (hop: HopRef): readonly PinnedKey[] =>
       owners.flatMap((owner) =>
         pinsFor.all(owner, hopKey(hop)).map((row) => ({ type: row.key_type, fingerprint: row.fingerprint })),
       );
+    const pins = (hop: HopRef): readonly PinnedKey[] => trial?.pins(hop) ?? pinned(hop);
+    const config = trial?.configPath ?? configPath;
     if (connector !== null) {
-      return connector({ machineId: machine.id, alias: machine.ssh_alias, user, pins });
+      return connector({ machineId: machine.id, alias: machine.ssh_alias, user, configPath: config, pins });
     }
     return new MachineConnection({
       alias: machine.ssh_alias,
       user,
-      configPath,
+      configPath: config,
       identityFile: identityPath(machine.space_id),
       ...(parent === null ? {} : { jumpIdentityFile: identityPath(parent.space_id) }),
       pins,
@@ -864,6 +897,152 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
     await rename(temp, configPath);
   };
 
+  const dialled = async (
+    machine: MachineRow,
+    user: string,
+    connection: Transport,
+    route?: Route,
+  ): Promise<ProbeResult> => {
+    try {
+      await connection.connect();
+      return { state: "ok" };
+    } catch (error) {
+      const reason = probeReason(error, user, targetOf(machine, route));
+      if (error instanceof SshError) {
+        if (
+          (error.code === "host_key_unknown" || error.code === "host_key_mismatch") &&
+          error.presented &&
+          error.hop
+        ) {
+          return {
+            state: error.code === "host_key_unknown" ? "host_key" : "host_key_changed",
+            hop: hopKey(error.hop),
+            hopName: error.hop.name,
+            own: error.hop.alias === machine.ssh_alias,
+            jump: error.hop.alias !== machine.ssh_alias,
+            presented: error.presented,
+          };
+        }
+        if (error.code === "auth_failed") {
+          return { state: "auth_failed", message: error.message, reason };
+        }
+        if (error.code === "unreachable" || error.code === "timeout") {
+          return { state: "unreachable", message: error.message, reason };
+        }
+      }
+      return { state: "error", message: error instanceof Error ? error.message : String(error), reason };
+    } finally {
+      await connection.close().catch(() => undefined);
+    }
+  };
+
+  const checkAddress = ({ hostName, proxyJump }: MachineAddress): void => {
+    for (const hop of proxyJump ?? []) {
+      if (/^m_/i.test(jumpHost(hop))) {
+        throw refuse("jump_is_hub_machine", { hop });
+      }
+    }
+    if (/^m_/i.test(hostName)) {
+      throw refuse("address_is_hub_machine", { address: hostName });
+    }
+    if (!isValidHost(hostName)) {
+      throw refuse("bad_host", { address: hostName });
+    }
+  };
+
+  const blockOf = (
+    machine: Pick<MachineRow, "ssh_alias" | "space_id">,
+    { hostName, port, proxyJump }: MachineAddress,
+  ): string =>
+    renderHostBlock({
+      alias: machine.ssh_alias,
+      hostName,
+      identityFile: identityPath(machine.space_id).replaceAll("\\", "/"),
+      ...(port === undefined ? {} : { port }),
+      ...(proxyJump === undefined ? {} : { proxyJump }),
+    });
+
+  const insideOf = (osUser: string, host: MachineAddress): readonly string[] => [
+    ...(host.proxyJump ?? []),
+    `${osUser}@${host.hostName}${host.port === undefined ? "" : `:${host.port}`}`,
+  ];
+
+  const writeRoutes = async (blocks: ReadonlyMap<string, string>): Promise<void> => {
+    await mkdir(hostsDir, { recursive: true });
+    for (const [alias, block] of blocks) {
+      await writeFile(join(hostsDir, `${alias}.conf`), block, { mode: 0o600 });
+      routes.set(alias, routeOf(block));
+    }
+    await writeConfig();
+  };
+
+  let settling: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = settling.then(work, work);
+    settling = next.catch(() => undefined);
+    return next;
+  };
+
+  const settleMove = async (
+    machineId: string,
+    address: MachineAddress,
+    trial: Pick<Trial, "used" | "accepted">,
+    otherComputer: boolean,
+  ): Promise<void> => {
+    const machine = machineById.get(machineId);
+    if (machine === null) {
+      throw refuse("machine_gone");
+    }
+    const blocks = new Map([[machine.ssh_alias, blockOf(machine, address)]]);
+    const inside = childMachines.all(machineId);
+    for (const child of inside) {
+      const access = child.host_grant_id === null ? null : grantById.get(child.host_grant_id);
+      if (child.host_name !== null && access !== null) {
+        blocks.set(
+          child.ssh_alias,
+          blockOf(child, { hostName: child.host_name, proxyJump: insideOf(access.os_user, address) }),
+        );
+      }
+    }
+    const before = new Map<string, string>();
+    for (const alias of blocks.keys()) {
+      const block = await readFile(join(hostsDir, `${alias}.conf`), "utf8").catch(() => null);
+      if (block !== null) {
+        before.set(alias, block);
+      }
+    }
+    try {
+      await writeRoutes(blocks);
+      db.transaction(() => {
+        setHostName.run(address.hostName, machineId);
+        for (const [hop, { key, own }] of trial.accepted) {
+          dropKeys.run(machineId, hop);
+          fleet.pinHostKey(machineId, hop, key, own);
+        }
+        for (const { hop } of trial.used.size === 0 ? [] : keysOf.all(machineId)) {
+          if (!trial.used.has(hop)) {
+            dropKeys.run(machineId, hop);
+          }
+        }
+        if (otherComputer) {
+          for (const grant of grantsOnMachine.all(machineId)) {
+            forgetLook.run(grant.id);
+          }
+        }
+      })();
+    } catch (error) {
+      await writeRoutes(before);
+      throw error;
+    }
+    for (const { id } of [machine, ...inside]) {
+      for (const grant of grantsOnMachine.all(id)) {
+        reached.delete(grant.id);
+        refusedBy.delete(grant.id);
+        void fleet.closeGrant(grant.id);
+      }
+    }
+  };
+
   const fleet: Fleet = {
     hubId,
     sshDir,
@@ -881,24 +1060,8 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
       await rm(identityDir(spaceId), { recursive: true, force: true });
     },
     async addMachine(input) {
-      if (!MACHINE_NAME.test(input.name)) {
-        throw refuse("bad_machine_name", { name: input.name });
-      }
-      for (const hop of input.proxyJump ?? []) {
-        if (/^m_/i.test(jumpHost(hop))) {
-          throw refuse("jump_is_hub_machine", { hop });
-        }
-      }
-      if (/^m_/i.test(input.hostName)) {
-        throw refuse("address_is_hub_machine", { address: input.hostName });
-      }
-      if (!isValidHost(input.hostName)) {
-        throw refuse("bad_host", { address: input.hostName });
-      }
-      const wanted = input.name.toLowerCase();
-      if (spaceMachines.all(input.spaceId).some((machine) => machine.name.toLowerCase() === wanted)) {
-        throw new MachineNameTaken(input.name);
-      }
+      checkAddress(input);
+      fleet.checkName(input.spaceId, input.name);
       const at = now();
       const id = newId("m", at);
       const alias = id.toLowerCase();
@@ -906,13 +1069,7 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
         throw new Error(`cannot build an ssh alias for ${id}`);
       }
       await fleet.identity(input.spaceId);
-      const block = renderHostBlock({
-        alias,
-        hostName: input.hostName,
-        identityFile: identityPath(input.spaceId).replaceAll("\\", "/"),
-        ...(input.port === undefined ? {} : { port: input.port }),
-        ...(input.proxyJump === undefined ? {} : { proxyJump: input.proxyJump }),
-      });
+      const block = blockOf({ ssh_alias: alias, space_id: input.spaceId }, input);
       await mkdir(hostsDir, { recursive: true });
       await writeFile(join(hostsDir, `${alias}.conf`), block, { mode: 0o600 });
       try {
@@ -929,6 +1086,81 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
         throw new Error("the machine was not stored");
       }
       return machineOf(stored);
+    },
+    checkName(spaceId, name, machineId) {
+      if (!MACHINE_NAME.test(name)) {
+        throw refuse("bad_machine_name", { name });
+      }
+      const wanted = name.toLowerCase();
+      if (
+        spaceMachines
+          .all(spaceId)
+          .some((machine) => machine.id !== machineId && machine.name.toLowerCase() === wanted)
+      ) {
+        throw new MachineNameTaken(name);
+      }
+    },
+    renameMachine(machineId, name) {
+      const machine = machineById.get(machineId);
+      if (machine === null) {
+        throw refuse("machine_gone");
+      }
+      fleet.checkName(machine.space_id, name, machineId);
+      setName.run(name, machineId);
+      return machineOf({ ...machine, name });
+    },
+    async moveMachine(machineId, address, user, trusted) {
+      checkAddress(address);
+      const machine = machineById.get(machineId);
+      if (machine === null) {
+        throw refuse("machine_gone");
+      }
+      if (!OS_USER.test(user)) {
+        throw refuse("bad_machine_user");
+      }
+      await fleet.identity(machine.space_id);
+      const ownKeys = new Set(
+        keysOf
+          .all(machineId)
+          .filter((key) => isOwnHop(machine, key.hop, key.own))
+          .map((key) => key.fingerprint),
+      );
+      const block = blockOf(machine, address);
+      const trialPath = join(sshDir, `trial-${randomBytes(8).toString("hex")}`);
+      const accepted: Trial["accepted"] = new Map();
+      const used = new Set<string>();
+      const pins: Trial["pins"] = (hop) => {
+        const at = hopKey(hop);
+        used.add(at);
+        const key = accepted.get(at)?.key;
+        return key === undefined ? undefined : [{ type: key.type, fingerprint: key.fingerprint }];
+      };
+      let otherComputer = false;
+      try {
+        await writeFile(trialPath, block, { mode: 0o600 });
+        for (let turn = 0; turn <= MOST_HOPS; turn++) {
+          used.clear();
+          const connection = reach(machine, user, false, { configPath: trialPath, pins, used, accepted });
+          const result = await dialled(machine, user, connection, routeOf(block));
+          if (result.state === "ok") {
+            await inTurn(() => settleMove(machineId, address, { used, accepted }, otherComputer));
+            return { result, otherComputer };
+          }
+          if (!("presented" in result)) {
+            return { result, otherComputer };
+          }
+          const { fingerprint } = result.presented;
+          const same = result.own && ownKeys.has(fingerprint);
+          otherComputer = result.own ? ownKeys.size > 0 && !same : otherComputer;
+          if (accepted.has(result.hop) || !(trusted.includes(fingerprint) || same)) {
+            return { result, otherComputer };
+          }
+          accepted.set(result.hop, { key: result.presented, own: result.own });
+        }
+        throw refuse("key_changed_again");
+      } finally {
+        await rm(trialPath, { force: true });
+      }
     },
     machine(id) {
       const row = machineById.get(id);
@@ -1061,38 +1293,7 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
         };
       }
       await fleet.identity(machine.space_id);
-      const connection = connect(machine, user, false);
-      try {
-        await connection.connect();
-        return { state: "ok" };
-      } catch (error) {
-        const reason = probeReason(error, user, targetOf(machine));
-        if (error instanceof SshError) {
-          if (
-            (error.code === "host_key_unknown" || error.code === "host_key_mismatch") &&
-            error.presented &&
-            error.hop
-          ) {
-            return {
-              state: error.code === "host_key_unknown" ? "host_key" : "host_key_changed",
-              hop: hopKey(error.hop),
-              hopName: error.hop.name,
-              own: error.hop.alias === machine.ssh_alias,
-              jump: error.hop.alias !== machine.ssh_alias,
-              presented: error.presented,
-            };
-          }
-          if (error.code === "auth_failed") {
-            return { state: "auth_failed", message: error.message, reason };
-          }
-          if (error.code === "unreachable" || error.code === "timeout") {
-            return { state: "unreachable", message: error.message, reason };
-          }
-        }
-        return { state: "error", message: error instanceof Error ? error.message : String(error), reason };
-      } finally {
-        await connection.close().catch(() => undefined);
-      }
+      return dialled(machine, user, connect(machine, user, false));
     },
     async checkClaude(grantId, command) {
       dialAgain(grantId);
@@ -1217,10 +1418,7 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
       if (hostGrant === null || hostGrant.removed_at !== null) {
         throw new Error("no such host access");
       }
-      const wanted = input.name.toLowerCase();
-      if (spaceMachines.all(input.spaceId).some((machine) => machine.name.toLowerCase() === wanted)) {
-        throw new MachineNameTaken(input.name);
-      }
+      fleet.checkName(input.spaceId, input.name);
       if (
         input.chargedTo !== undefined &&
         input.limit !== undefined &&
@@ -1263,18 +1461,10 @@ export async function createFleet(store: HubStore, dataDir: string, now: () => n
       if (hostGrant === null || parent === null || parent.host_name === null) {
         throw new Error("the container's host is gone");
       }
-      const parentRoute = routes.get(parent.ssh_alias) ?? NO_ROUTE;
-      const hostHop = `${hostGrant.os_user}@${parent.host_name}${parentRoute.port === null ? "" : `:${parentRoute.port}`}`;
-      const block = renderHostBlock({
-        alias: row.ssh_alias,
-        hostName: address,
-        identityFile: identityPath(row.space_id).replaceAll("\\", "/"),
-        proxyJump: [...parentRoute.proxyJump, hostHop],
-      });
-      await mkdir(hostsDir, { recursive: true });
-      await writeFile(join(hostsDir, `${row.ssh_alias}.conf`), block, { mode: 0o600 });
-      routes.set(row.ssh_alias, routeOf(block));
-      await writeConfig();
+      const { port, proxyJump } = routes.get(parent.ssh_alias) ?? NO_ROUTE;
+      const host = { hostName: parent.host_name, proxyJump, ...(port === null ? {} : { port }) };
+      const block = blockOf(row, { hostName: address, proxyJump: insideOf(hostGrant.os_user, host) });
+      await writeRoutes(new Map([[row.ssh_alias, block]]));
       insertKey.run(
         machineId,
         hopKey({ alias: row.ssh_alias, name: address, port: 22 }),

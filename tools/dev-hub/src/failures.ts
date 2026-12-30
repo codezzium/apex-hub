@@ -1,7 +1,8 @@
+import { readFile } from "node:fs/promises";
 import { type HopRef, SshError, type SshErrorDetails, type Transport } from "@apex-hub/machine-ssh";
 import { stubTransport } from "@apex-hub/machine-ssh/testing";
 import { MemoryVault, scriptedSetupToken, type VaultPort } from "@apex-hub/server-accounts/testing";
-import type { ConnectTarget, Fleet } from "@apex-hub/server-fleet";
+import { type ConnectTarget, type Fleet, routeOf } from "@apex-hub/server-fleet";
 import type { RunHostPort } from "@apex-hub/server-runs";
 import type { MemoryHost } from "@apex-hub/server-runs/testing";
 
@@ -155,11 +156,14 @@ export interface Troubles {
 
 export async function reach(
   { fleet, outages }: Troubles,
-  target: Pick<ConnectTarget, "machineId" | "alias" | "user" | "pins">,
+  target: Pick<ConnectTarget, "machineId" | "alias" | "user" | "pins"> & { readonly configPath?: string },
 ): Promise<void> {
   const machine = fleet.machine(target.machineId);
-  const address = machine?.hostName ?? "";
-  const port = machine?.port ?? 22;
+  const config = target.configPath === undefined ? "" : await readFile(target.configPath, "utf8");
+  const block = config.split(/^(?=Host )/m).find((entry) => entry.startsWith(`Host ${target.alias}\n`));
+  const route = block === undefined ? machine : routeOf(block);
+  const address = /^ {2}HostName (.+)$/m.exec(block ?? "")?.[1] ?? machine?.hostName ?? "";
+  const port = route?.port ?? 22;
   const own: HopRef = { alias: target.alias, name: address, port };
   if (outages.has(target.machineId)) {
     throw unreachable(address, caused("ECONNREFUSED", `connect ECONNREFUSED ${address}:${port}`), {
@@ -167,7 +171,7 @@ export async function reach(
       user: target.user,
     });
   }
-  const jumps = (machine?.kind === "container" ? [] : (machine?.proxyJump ?? [])).map(spotOf);
+  const jumps = (machine?.kind === "container" ? [] : (route?.proxyJump ?? [])).map(spotOf);
   for (const [index, jump] of jumps.entries()) {
     const hop: HopRef = { alias: `jump-${jump.host}`, name: jump.host, port: jump.port };
     await meet(jump.host, hop, jump.user, target.pins);

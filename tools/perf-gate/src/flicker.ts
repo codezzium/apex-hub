@@ -459,6 +459,41 @@ const addingScenarios = (phone: boolean): readonly Scenario[] => {
   return found.map((scenario) => ({ ...scenario, fresh: true, empty: true }));
 };
 
+const editingScenarios = (phone: boolean): readonly Scenario[] => {
+  const pencil = `document.querySelector('.card-foot button[aria-label="atölye makinesini düzenle"]').click()`;
+  const open = [seedMachine, hash("#/machines"), ...(phone ? [closeSide] : [])];
+  const field = (at: number, value: string) =>
+    `(() => { const input = document.querySelectorAll('.sp-add input')[${at}]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`;
+  const save = `__flicker.click('[role="dialog"] button[type="submit"]')`;
+  const found: readonly Omit<Scenario, "fresh" | "empty">[] = [
+    {
+      name: "machines: the edit dialog",
+      setup: open,
+      act: pencil,
+      expect: `document.querySelectorAll('.sp-add input').length === 4`,
+    },
+    {
+      name: "machines: a new name",
+      setup: [...open, pencil, field(0, "ev bilgisayarı")],
+      act: save,
+      expect: `document.querySelector('[role="dialog"]') === null && document.querySelector('.sp-card-name')?.textContent === 'ev bilgisayarı'`,
+    },
+    {
+      name: "machines: a new address asks about the key",
+      setup: [...open, pencil, field(1, "newkey.fail")],
+      act: save,
+      expect: `document.querySelector('[role="dialog"] .sp-trust') !== null`,
+    },
+    {
+      name: "machines: a new address does not answer",
+      setup: [...open, pencil, field(1, "refused.fail")],
+      act: save,
+      expect: `document.querySelector('[role="dialog"] .problem')?.textContent.includes('Hiçbir şey değişmedi.')`,
+    },
+  ];
+  return found.map((scenario) => ({ ...scenario, fresh: true, empty: true }));
+};
+
 const refusedScenarios = (phone: boolean): readonly Scenario[] => {
   const open = [rail("Dev"), row("Try the dev hub")];
   const refuseRename = `(() => {
@@ -2121,6 +2156,7 @@ const everyWidth = (phone: boolean): readonly Scenario[] =>
     accountScenarios,
     emptyScenarios,
     addingScenarios,
+    editingScenarios,
     refusedScenarios,
   ].flatMap((list) => list(phone));
 

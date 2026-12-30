@@ -9,7 +9,16 @@ export type AddressField = "address" | "jump" | "port";
 
 export interface AddressTrouble {
   readonly field: AddressField;
-  readonly key: "alias" | "noUser" | "user" | "host" | "words" | "port" | "jumpUser" | "jumpWords";
+  readonly key:
+    | "alias"
+    | "noUser"
+    | "user"
+    | "host"
+    | "words"
+    | "port"
+    | "jumpUser"
+    | "jumpWords"
+    | "otherUser";
   readonly name: string;
 }
 
@@ -137,4 +146,12 @@ export function checkAddress(raw: string, jump = "", portText = ""): AddressChec
 
 export function parseAddress(raw: string, jump = "", portText = ""): SshAddress | null {
   return checkAddress(raw, jump, portText).address;
+}
+
+export function checkHost(user: string, raw: string, jump: string, portText: string): AddressCheck {
+  const text = raw.trim();
+  const found = checkAddress(text === "" || text.includes("@") ? text : `${user}@${text}`, jump, portText);
+  return found.address === null || found.address.user === user
+    ? found
+    : refused("address", "otherUser", user);
 }

@@ -8,6 +8,7 @@ import {
   AccountLoginSchema,
   type ErrorDetail,
   GrantAddedSchema,
+  MachineEditedSchema,
   OptionsResultSchema,
   type ProbeResult,
   ProbeResultSchema,
@@ -168,6 +169,23 @@ describe("machines that fail on purpose", () => {
       jump: "door.test",
     });
   }, 20_000);
+
+  test("a machine moves only to an address that answers", async () => {
+    const machine = await add("box.test");
+    const move = (hostName: string, trusted: readonly string[] = []) =>
+      ask(MachineEditedSchema, "spaces.editMachine", {
+        machineId: machine.id,
+        address: { user: "dev", hostName },
+        trusted,
+      });
+    const lost = await move("refused.fail");
+    expect(lost).toMatchObject({ machine: { hostName: "box.test" }, unreached: { state: "unreachable" } });
+    const asked = await move("newkey.fail");
+    expect(asked.unreached?.state).toBe("host_key");
+    const moved = await move("newkey.fail", asked.unreached === null ? [] : [printOf(asked.unreached)]);
+    expect(moved).toMatchObject({ machine: { hostName: "newkey.fail" }, unreached: null });
+    expect((await probe(machine)).state).toBe("ok");
+  });
 
   test("a changed host key can be trusted again", async () => {
     const machine = await add("changed.fail");

@@ -8,6 +8,8 @@ import {
   GrantAddedSchema,
   KeyMadeSchema,
   KeySavedSchema,
+  type MachineEdited,
+  MachineEditedSchema,
   type MemberInfo,
   MemberInfoSchema,
   type ProbeResult,
@@ -35,6 +37,12 @@ export interface AddMachineInput {
   readonly hostName: string;
   readonly port?: number;
   readonly proxyJump?: readonly string[];
+}
+
+export interface EditMachineInput {
+  readonly name?: string;
+  readonly address?: Omit<AddMachineInput, "name"> & { readonly user: string };
+  readonly trusted?: readonly string[];
 }
 
 export interface AddGrantInput {
@@ -71,6 +79,7 @@ export interface SpacesPort {
   addMachine(spaceId: string, input: AddMachineInput): Promise<SpaceMachine>;
   checkMachine(machineId: string, user: string): Promise<ProbeResult>;
   pinHostKey(machineId: string, user: string, fingerprint: string): Promise<ProbeResult>;
+  editMachine(machineId: string, input: EditMachineInput): Promise<MachineEdited>;
   removeMachine(machineId: string, confirm?: string): Promise<RemovalResult>;
   addGrant(input: AddGrantInput): Promise<GrantAdded>;
   checkGrant(grantId: string): Promise<SpaceGrant>;
@@ -145,6 +154,9 @@ export function spacesPort(request: Request, newId: () => string): SpacesPort {
     },
     async pinHostKey(machineId, user, fingerprint) {
       return ProbeResultSchema.parse(await write("spaces.pinHostKey", { machineId, user, fingerprint }));
+    },
+    async editMachine(machineId, input) {
+      return MachineEditedSchema.parse(await write("spaces.editMachine", { machineId, ...input }));
     },
     async removeMachine(machineId, confirm) {
       return RemovalResultSchema.parse(await write("spaces.removeMachine", { machineId, ...typed(confirm) }));

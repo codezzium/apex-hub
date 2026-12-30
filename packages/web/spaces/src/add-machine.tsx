@@ -79,10 +79,10 @@ function BadHint({ text }: { readonly text: string }) {
   );
 }
 
-const troubleText = (i18n: I18n, { key, name }: AddressTrouble): string =>
+export const troubleText = (i18n: I18n, { key, name }: AddressTrouble): string =>
   i18n.t(`spaces.add.bad.${key}`, { name });
 
-function FieldHint({
+export function FieldHint({
   i18n,
   field,
   trouble,
@@ -101,7 +101,63 @@ function FieldHint({
 
 interface Asking {
   readonly user: string;
-  readonly result: Extract<ProbeResult, { readonly hopName: string }>;
+  readonly result: KeyAsked;
+}
+
+export type KeyAsked = Extract<ProbeResult, { readonly hopName: string }>;
+
+export function TrustStep({
+  i18n,
+  result,
+  busy,
+  problem,
+  onCancel,
+  onTrust,
+  words = {
+    title: i18n.t(result.jump === true ? "spaces.add.trustJump" : "spaces.add.trust", {
+      host: result.hopName,
+    }),
+    why: i18n.t("spaces.add.trustWhy"),
+    yes: i18n.t("spaces.add.trustYes"),
+  },
+}: {
+  readonly i18n: I18n;
+  readonly result: KeyAsked;
+  readonly busy: boolean;
+  readonly problem: Problem | null;
+  readonly onCancel: () => void;
+  readonly onTrust: () => void;
+  readonly words?: { readonly title: string; readonly why: string; readonly yes: string };
+}) {
+  const { type, fingerprint } = result.presented;
+  return (
+    <div className="sp-add">
+      <div className="sp-trust" role="status">
+        <ShieldAlert className="icon" />
+        <div className="sp-trust-text">
+          <strong>{words.title}</strong>
+          <p>{words.why}</p>
+          <code>
+            {type} {fingerprint}
+          </code>
+          <p>{i18n.t("spaces.add.trustHow")}</p>
+        </div>
+      </div>
+      <CopyBox i18n={i18n} text={showKeyCommand(type)} />
+      <div className="sp-foot">
+        <AnswerSlot busy={busy} problem={problem} waiting={i18n.t("spaces.add.waiting")} />
+        <div className="dialog-acts">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            {i18n.t("spaces.cancel")}
+          </button>
+          <button type="button" className="btn btn-primary" data-arrive disabled={busy} onClick={onTrust}>
+            <WaitIcon busy={busy} icon={KeyRound} />
+            {words.yes}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export interface AddMachineDialogProps {
@@ -411,36 +467,14 @@ export function AddMachineDialog({
             </div>
           </form>
         ) : (
-          <div className="sp-add">
-            <div className="sp-trust" role="status">
-              <ShieldAlert className="icon" />
-              <div className="sp-trust-text">
-                <strong>
-                  {i18n.t(asking.result.jump === true ? "spaces.add.trustJump" : "spaces.add.trust", {
-                    host: asking.result.hopName,
-                  })}
-                </strong>
-                <p>{i18n.t("spaces.add.trustWhy")}</p>
-                <code>
-                  {asking.result.presented.type} {asking.result.presented.fingerprint}
-                </code>
-                <p>{i18n.t("spaces.add.trustHow")}</p>
-              </div>
-            </div>
-            <CopyBox i18n={i18n} text={showKeyCommand(asking.result.presented.type)} />
-            <div className="sp-foot">
-              <AnswerSlot busy={busy} problem={problem} waiting={i18n.t("spaces.add.waiting")} />
-              <div className="dialog-acts">
-                <button type="button" className="btn btn-ghost" onClick={close}>
-                  {i18n.t("spaces.cancel")}
-                </button>
-                <button type="button" className="btn btn-primary" data-arrive disabled={busy} onClick={trust}>
-                  <WaitIcon busy={busy} icon={KeyRound} />
-                  {i18n.t("spaces.add.trustYes")}
-                </button>
-              </div>
-            </div>
-          </div>
+          <TrustStep
+            i18n={i18n}
+            result={asking.result}
+            busy={busy}
+            problem={problem}
+            onCancel={close}
+            onTrust={trust}
+          />
         )}
       </div>
     </Dialog>

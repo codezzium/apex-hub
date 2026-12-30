@@ -36,6 +36,7 @@ import {
   KeyRound,
   LoaderCircle,
   PanelLeft,
+  Pencil,
   Play,
   Plus,
   Server,
@@ -46,6 +47,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { AddMachineDialog, claudeCommand, KEY_REFUSED, keyCommand, probeProblem } from "./add-machine";
+import { EditMachineDialog } from "./edit-machine";
 import { type Confirming, CopyBox, confirmRemoval, Note, TypedConfirm } from "./parts";
 import type { SpacesPort } from "./port";
 import { ToolsDialog, toolGrants } from "./tools-dialog";
@@ -702,6 +704,7 @@ function MachineCard({
   confirm,
   onAccess,
   onDisk,
+  onEdit,
   onTools,
   unsure,
 }: {
@@ -715,6 +718,7 @@ function MachineCard({
   readonly confirm: (value: Confirming) => void;
   readonly onAccess: () => void;
   readonly onDisk: () => void;
+  readonly onEdit: (user: string) => void;
   readonly onTools: () => void;
   readonly unsure: boolean;
 }) {
@@ -1181,18 +1185,30 @@ function MachineCard({
           </button>
         ) : null}
         {manage && !creating ? (
-          <Tip label={i18n.t("spaces.card.remove", { name: machine.name })}>
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs sp-del"
-              data-armed={armed || undefined}
-              aria-label={i18n.t("spaces.card.remove", { name: machine.name })}
-              onClick={remove}
-            >
-              <Trash2 className="icon-xs" />
-              {armed ? <span>{i18n.t("spaces.card.sure")}</span> : null}
-            </button>
-          </Tip>
+          <div className="sp-own">
+            <Tip label={i18n.t("spaces.card.edit", { name: machine.name })}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                aria-label={i18n.t("spaces.card.edit", { name: machine.name })}
+                onClick={() => onEdit(probeUser)}
+              >
+                <Pencil className="icon-xs" />
+              </button>
+            </Tip>
+            <Tip label={i18n.t("spaces.card.remove", { name: machine.name })}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs sp-del"
+                data-armed={armed || undefined}
+                aria-label={i18n.t("spaces.card.remove", { name: machine.name })}
+                onClick={remove}
+              >
+                <Trash2 className="icon-xs" />
+                {armed ? <span>{i18n.t("spaces.card.sure")}</span> : null}
+              </button>
+            </Tip>
+          </div>
         ) : null}
       </footer>
     </article>
@@ -1218,6 +1234,9 @@ export function MachinesPage({
   const [showKey, setShowKey] = useState(false);
   const [access, setAccess] = useState<SpaceMachine | null>(null);
   const [disk, setDisk] = useState<SpaceMachine | null>(null);
+  const [editing, setEditing] = useState<{ readonly machine: SpaceMachine; readonly user: string } | null>(
+    null,
+  );
   const [tools, setTools] = useState<SpaceMachine | null>(null);
   const [making, setMaking] = useState(false);
   const [started, setStarted] = useState<string | null>(null);
@@ -1326,6 +1345,7 @@ export function MachinesPage({
                   confirm={setConfirming}
                   onAccess={() => setAccess(machine)}
                   onDisk={() => setDisk(machine)}
+                  onEdit={(user) => setEditing({ machine, user })}
                   onTools={() => setTools(machine)}
                   unsure={sure !== detail.space.id && !kept}
                 />
@@ -1370,6 +1390,17 @@ export function MachinesPage({
             detail.canManage ? undefined : i18n.t("spaces.card.askOwners", { names: owners(detail) })
           }
           onClose={() => setTools(null)}
+        />
+      )}
+      {editing === null ? null : (
+        <EditMachineDialog
+          i18n={i18n}
+          port={port}
+          machine={editing.machine}
+          user={editing.user}
+          publicKey={detail.publicKey}
+          onChanged={onChanged}
+          onClose={() => setEditing(null)}
         />
       )}
       {disk === null ? null : (
