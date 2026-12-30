@@ -83,7 +83,7 @@ describe.skipIf(shell === null)("on a machine", () => {
       }
     }
     expect(shown(list(shellPath(top), "", "src dir", "src dir/cart", "nope"))).toEqual([
-      ["", "ok", linux ? "src dir/ -n .env :odd ödeme.ts" : "src dir/ -n .env ödeme.ts", 0],
+      ["", "ok", linux ? "src dir/ -n :odd .env ödeme.ts" : "src dir/ -n .env ödeme.ts", 0],
       ["src dir", "ok", "cart/ total $(id).ts", 0],
       ["src dir/cart", "ok", "", 0],
       ["nope", "gone", "", 0],
