@@ -409,7 +409,7 @@ const toFacts = (row: FactsRow): MachineFacts => ({
 
 export const INSPECT_SCRIPT = `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 cpus=$(nproc 2>/dev/null)
-mem=$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{if (t>0) printf "%d %d", t*1024, a*1024}' /proc/meminfo 2>/dev/null)
+mem=$(awk '/^MemTotal:/{t=$2} /^MemFree:/{f=$2} /^MemAvailable:/{a=$2} END{if (a=="") a=f; if (t>0) printf "%d %d", t*1024, a*1024}' /proc/meminfo 2>/dev/null)
 disk=$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{printf "%d %d", $2*1024, $4*1024}')
 incus=
 pool=
