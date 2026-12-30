@@ -68,8 +68,12 @@ class Machine extends MemoryHost {
   hangAt = 0;
   hanging = 0;
   beforeWrite: (text: string) => Promise<void> = async () => undefined;
+  thinksItLost = false;
+  refusesWriters = false;
+  readersHang = false;
   private written = 0;
   private readonly links = new Set<() => void>();
+  private readonly writers = new Set<() => void>();
 
   private reachable(): void {
     if (this.away) {
@@ -112,6 +116,13 @@ class Machine extends MemoryHost {
     this.links.clear();
   }
 
+  loseWriters(): void {
+    for (const lose of this.writers) {
+      lose();
+    }
+    this.writers.clear();
+  }
+
   override async attach(runId: string, offsets: RunOffsets, onLines: (lines: readonly RunLine[]) => void) {
     this.reachable();
     let cut = false;
@@ -126,7 +137,10 @@ class Machine extends MemoryHost {
         resolve({ kind: "lost", offsets: attachment.offsets() });
       });
     });
-    return { ...attachment, done: Promise.race([attachment.done, lost]) };
+    const over = attachment.done.then((end) =>
+      this.readersHang && end.kind === "ended" ? new Promise<AttachEnd>(() => undefined) : end,
+    );
+    return { ...attachment, done: Promise.race([over, lost]) };
   }
 
   override async inspect(runId: string) {
@@ -137,7 +151,8 @@ class Machine extends MemoryHost {
       await Bun.sleep(this.inspectDelayMs);
     }
     this.reachable();
-    return super.inspect(runId);
+    const info = await super.inspect(runId);
+    return this.thinksItLost && info.state === "running" ? { ...info, state: "lost" as const } : info;
   }
 
   override async writer(runId: string) {
@@ -149,15 +164,21 @@ class Machine extends MemoryHost {
     if (typeof this.runs.get(runId)?.exitCode === "number") {
       throw new RunError("not_running", "not running");
     }
+    if (this.refusesWriters) {
+      throw new RunError("write_lost", "the writer was not ready in time");
+    }
     const writer = await super.writer(runId);
     const link = gate();
     let lost = false;
-    this.links.add(() => {
+    const lose = (): void => {
       lost = true;
       link.pass();
-    });
+    };
+    this.links.add(lose);
+    this.writers.add(lose);
     return {
       ...writer,
+      done: link.open,
       send: async (line: string): Promise<void> => {
         if (line.startsWith('{"type":"user"')) {
           this.written += 1;
@@ -1842,6 +1863,175 @@ describe("a machine that is away", () => {
     await until(() => status(w) === "ready" && outbox(w) === 0, "the answers");
     expect(new Set(w.machine.texts())).toEqual(new Set(["say zero", "say next", "say more"]));
     expect([w.machine.alive(), openRuns(w)]).toEqual([1, 1]);
+  });
+});
+
+describe("a Claude the hub reads but cannot write to", () => {
+  const MUTE: ErrorDetail = { problem: "claude_unwritable", params: { machine: "?" } };
+
+  const answered = async (): Promise<{ w: World; runs: Runs }> => {
+    const w = world();
+    const runs = hub(w, null);
+    say(runs, "say zero");
+    await until(() => answers(w) === 1 && status(w) === "ready", "the first answer");
+    return { w, runs };
+  };
+
+  const relinked = async (w: World, runs: Runs): Promise<Runs> => {
+    w.machine.loseLinks();
+    await until(() => status(w) === "offline", "an offline session");
+    runs.wake(GRANT);
+    return runs;
+  };
+
+  const mute = async (w: World, runs: Runs): Promise<void> => {
+    w.machine.thinksItLost = true;
+    await relinked(w, runs);
+    await until(() => w.projections.get(SESSION)?.problem?.problem === MUTE.problem, "the problem");
+    expect(status(w)).toBe("offline");
+  };
+
+  const waitsFor = async (w: World): Promise<void> => {
+    await until(() => notices(w, "delivery_retry").length > 0, "the word about the waiting message", 8000);
+    expect(notices(w, "delivery_retry").map(({ detail }) => detail)).toEqual([MUTE]);
+    await until(() => status(w) === "message_waiting", "a waiting message");
+    expect([outbox(w), starts(w), w.projections.get(SESSION)?.problem]).toEqual([1, 1, MUTE]);
+  };
+
+  for (const [how, spoil] of [
+    ["the machine takes it for gone", (m: Machine, on: boolean) => (m.thinksItLost = on)],
+    ["its input does not open", (m: Machine, on: boolean) => (m.refusesWriters = on)],
+  ] as const) {
+    for (const [when, relink] of [
+      ["after a dropped link", relinked],
+      [
+        "after a restart of the hub",
+        async (w: World, runs: Runs) => {
+          await runs.closeAll();
+          const next = hub(w, null);
+          await next.reattachAll();
+          return next;
+        },
+      ],
+    ] as const) {
+      test(`keeps the message and hands it over once when it can: ${how}, ${when}`, async () => {
+        const { w, runs: first } = await answered();
+        spoil(w.machine, true);
+        const runs = await relink(w, first);
+        await until(() => w.projections.get(SESSION)?.problem?.problem === MUTE.problem, "the problem");
+        say(runs, "say late");
+        await waitsFor(w);
+        await Bun.sleep(150);
+        expect([notices(w, "delivery_failed"), outbox(w), status(w)]).toEqual([[], 1, "message_waiting"]);
+        spoil(w.machine, false);
+        runs.wake(GRANT);
+        await until(() => answers(w) === 2 && status(w) === "ready", "the late answer");
+        expect(w.machine.texts()).toEqual(["say zero", "say late"]);
+        expect([w.projections.get(SESSION)?.problem, starts(w), outbox(w)]).toEqual([undefined, 1, 0]);
+      });
+    }
+  }
+
+  test("is linked anew by itself when only its input breaks, and takes a message sent meanwhile once", async () => {
+    const { w, runs } = await answered();
+    runs.setRetryDelays([1000, 1000, 1000, 1000]);
+    w.machine.loseWriters();
+    say(runs, "say next");
+    await until(() => answers(w) === 2 && status(w) === "ready", "the next answer", 4000);
+    expect(w.machine.texts()).toEqual(["say zero", "say next"]);
+    expect([notices(w, "delivery_failed"), starts(w), outbox(w)]).toEqual([[], 1, 0]);
+    w.machine.loseWriters();
+    await Bun.sleep(5);
+    runs.wake(GRANT);
+    await Bun.sleep(100);
+    expect([status(w), w.projections.get(SESSION)?.problem]).toEqual(["ready", undefined]);
+    say(runs, "say more");
+    await until(() => answers(w) === 3 && status(w) === "ready", "the third answer");
+    expect(notices(w, "delivery_retry")).toHaveLength(1);
+  });
+
+  test("goes on showing its work while its input is broken, and says what is wrong", async () => {
+    const w = world();
+    const runs = hub(w, null);
+    say(runs, "slow 60000");
+    await until(() => status(w) === "busy" && w.machine.texts().length === 1, "the work");
+    await until(() => w.projections.activityOf(SESSION).turn, "the turn");
+    w.machine.refusesWriters = true;
+    w.machine.loseWriters();
+    await Bun.sleep(5);
+    runs.wake(GRANT);
+    await until(() => w.projections.get(SESSION)?.problem !== undefined, "the problem");
+    expect([w.projections.get(SESSION)?.problem, status(w)]).toEqual([MUTE, "busy"]);
+    w.machine.refusesWriters = false;
+    runs.wake(GRANT);
+    await until(() => w.projections.get(SESSION)?.problem === undefined, "the new link");
+    expect([status(w), starts(w)]).toEqual(["busy", 1]);
+  });
+
+  test("gives the waiting message back to the person", async () => {
+    const { w, runs } = await answered();
+    await mute(w, runs);
+    const id = say(runs, "say late");
+    await waitsFor(w);
+    expect(runs.takeBack(SESSION)).toEqual({ opIds: [id] });
+    expect([status(w), outbox(w), w.projections.get(SESSION)?.problem]).toEqual(["offline", 0, MUTE]);
+    w.machine.thinksItLost = false;
+    runs.wake(GRANT);
+    await until(() => status(w) === "ready", "the link");
+    expect(w.machine.texts()).toEqual(["say zero"]);
+  });
+
+  test("ends with Stop, also when its output never closes, and the next message goes to a new one", async () => {
+    const { w, runs } = await answered();
+    w.machine.readersHang = true;
+    await mute(w, runs);
+    const id = say(runs, "say late");
+    await waitsFor(w);
+    expect((await runs.stop(SESSION, "stopped")).opIds).toEqual([id]);
+    await until(() => !runs.isLive(SESSION), "the end of the run", 1000);
+    expect([status(w), outbox(w), w.projections.get(SESSION)?.problem]).toEqual(["stopped", 0, undefined]);
+    w.machine.thinksItLost = false;
+    w.machine.readersHang = false;
+    say(runs, "say again");
+    await until(() => answers(w) === 2 && status(w) === "ready", "the answer of the next one");
+    expect([w.machine.texts(), starts(w)]).toEqual([["say zero", "say again"], 2]);
+  }, 15_000);
+
+  test("that has ended while its output never closes makes room for the next one", async () => {
+    const { w, runs: first } = await answered();
+    await first.closeAll();
+    w.machine.readersHang = true;
+    for (const run of w.machine.runs.values()) {
+      run.exitCode = 0;
+    }
+    const runs = hub(w, null);
+    await runs.reattachAll();
+    say(runs, "say again");
+    await until(() => answers(w) === 2 && status(w) === "ready", "the answer of the next one", 12_000);
+    expect([w.machine.texts(), starts(w)]).toEqual([["say zero", "say again"], 2]);
+  }, 15_000);
+
+  test("is named as the reason when a message is given up after a day", async () => {
+    const { w, runs } = await answered();
+    await mute(w, runs);
+    say(runs, "say late");
+    writtenAgo(w, 25);
+    await until(() => notices(w, "delivery_failed").length === 1, "giving up");
+    expect(notices(w, "delivery_failed")[0]).toMatchObject({ gaveUp: true, detail: MUTE });
+    expect([status(w), outbox(w)]).toEqual(["offline", 0]);
+  }, 15_000);
+
+  test("is named as the reason for everything else that needs its input", async () => {
+    const { w, runs } = await answered();
+    await mute(w, runs);
+    expect(await problemOf(runs.question(SESSION, { subtype: "mcp_status" }, 100))).toBe(MUTE.problem);
+    expect(await problemOf(runs.interrupt(SESSION))).toBe(MUTE.problem);
+    expect(await problemOf(runs.stopTask(SESSION, "t1"))).toBe(MUTE.problem);
+    expect(await runs.configure(SESSION, { effort: "low" })).toEqual(MUTE);
+    w.machine.thinksItLost = false;
+    runs.wake(GRANT);
+    const [run] = w.machine.runs.values();
+    await until(() => run?.inputs.join("").includes('"effortLevel":"low"') === true, "the choice");
   });
 });
 

@@ -250,6 +250,7 @@ const CLAUDE_PROBLEMS: ReadonlySet<string> = new Set(["claude_missing", "claude_
 const WAITS_FOR_CLAUDE = "claude_missing";
 const NEEDS_A_PERSON: ReadonlySet<string> = new Set([
   "claude_missing",
+  "claude_unwritable",
   "container_away",
   "container_host_away",
   "machine_config",
@@ -1340,8 +1341,27 @@ export function createRuns(deps: RunsDeps): Runs {
     }
   };
 
+  const unwritable = (sessionId: string): ErrorDetail | null => {
+    const entry = live.get(sessionId);
+    return entry === undefined || entry.closing || entry.halted || !entry.run.unwritable
+      ? null
+      : reasonDetail("claude_unwritable", { machine: whoOf(entry.grantId).machine });
+  };
+
+  const tellUnwritable = (sessionId: string): boolean => {
+    const problem = unwritable(sessionId);
+    if (problem === null || projections.get(sessionId) === null) {
+      return false;
+    }
+    trouble(sessionId, problem);
+    if (!isAtWork(sessionId) && projections.statusOf(sessionId) !== "offline") {
+      setStatus(sessionId, "offline");
+    }
+    return true;
+  };
+
   const calmAway = (sessionId: string): void => {
-    if (live.get(sessionId)?.run.attached === false) {
+    if (!tellUnwritable(sessionId) && live.get(sessionId)?.run.attached === false) {
       calmDown(sessionId, "offline");
     }
   };
@@ -1382,6 +1402,7 @@ export function createRuns(deps: RunsDeps): Runs {
         });
       }
       projections.refresh(sessionId, awaiting(sessionId), after);
+      tellUnwritable(sessionId);
       deps.emit("sessionState", { sessionId });
     }
     watchDeadline(sessionId);
@@ -1409,7 +1430,9 @@ export function createRuns(deps: RunsDeps): Runs {
       awaiting(sessionId),
       expireActivity(projections.activityOf(sessionId), deps.now()),
     );
-    projections.setProblem(sessionId, null);
+    if (!tellUnwritable(sessionId)) {
+      projections.setProblem(sessionId, null);
+    }
     deps.emit("sessionState", { sessionId });
     watchDeadline(sessionId);
   };
@@ -1665,12 +1688,20 @@ export function createRuns(deps: RunsDeps): Runs {
   const linkLost = (sessionId: string, entry: Live): void => {
     if (live.get(sessionId) === entry) {
       entry.cut = true;
-      forgetDeadline(sessionId);
-      projections.setProblem(
-        sessionId,
-        reasonDetail("machine_lost", { machine: whoOf(entry.grantId).machine }),
-      );
-      setStatus(sessionId, "offline");
+      if (!tellUnwritable(sessionId)) {
+        forgetDeadline(sessionId);
+        projections.setProblem(
+          sessionId,
+          reasonDetail("machine_lost", { machine: whoOf(entry.grantId).machine }),
+        );
+        setStatus(sessionId, "offline");
+      }
+      scheduleReconnect(sessionId, entry, 0);
+    }
+  };
+
+  const inputLost = (sessionId: string, entry: Live): void => {
+    if (live.get(sessionId) === entry && !entry.closing && entry.run.attached) {
       scheduleReconnect(sessionId, entry, 0);
     }
   };
@@ -1698,6 +1729,10 @@ export function createRuns(deps: RunsDeps): Runs {
       if (live.get(sessionId) !== entry || entry.closing) {
         return;
       }
+      if (entry.halted && entry.run.attached) {
+        scheduleReconnect(sessionId, entry, attempt);
+        return;
+      }
       entry.run
         .connect()
         .then(async (info) => {
@@ -1718,7 +1753,10 @@ export function createRuns(deps: RunsDeps): Runs {
             return;
           }
           log.warn("reconnect failed", { sessionId, runId: entry.runId, error });
-          noteAway(sessionId, toHubError(error, entry.grantId));
+          const failure = toHubError(error, entry.grantId);
+          if (!tellUnwritable(sessionId)) {
+            noteAway(sessionId, failure);
+          }
           scheduleReconnect(sessionId, entry, attempt + 1);
         });
     };
@@ -1759,6 +1797,11 @@ export function createRuns(deps: RunsDeps): Runs {
         onAttachEnd: (end) => {
           if (entry !== null) {
             ending(row.session_id, entry, end);
+          }
+        },
+        onWriterEnd: () => {
+          if (entry !== null) {
+            inputLost(row.session_id, entry);
           }
         },
         ...watch(
@@ -1828,6 +1871,8 @@ export function createRuns(deps: RunsDeps): Runs {
         return refuse("message_lost", {}, { message });
       case "not_running":
         return refuse("claude_ended", {}, { message });
+      case "not_writable":
+        return refuse("claude_unwritable", { machine }, { message });
       case "missing_tools":
         return refuse("machine_lacks_tools", { machine, detail }, { message });
       case "still_running":
@@ -1935,6 +1980,11 @@ export function createRuns(deps: RunsDeps): Runs {
         onAttachEnd: (end) => {
           if (entry !== null) {
             ending(input.sessionId, entry, end);
+          }
+        },
+        onWriterEnd: () => {
+          if (entry !== null) {
+            inputLost(input.sessionId, entry);
           }
         },
         ...watch(
@@ -2348,6 +2398,11 @@ export function createRuns(deps: RunsDeps): Runs {
       : reasonDetail("machine_lost", { machine: whoOf(entry.grantId).machine });
   };
 
+  const maybeWritten = (sessionId: string): ReadonlySet<string> =>
+    outOfReach(sessionId) === null && unwritable(sessionId) === null
+      ? (live.get(sessionId)?.run.maybeWritten ?? NOTHING)
+      : NOTHING;
+
   const rest = (sessionId: string): void => {
     if (live.has(sessionId)) {
       settle(sessionId);
@@ -2363,9 +2418,8 @@ export function createRuns(deps: RunsDeps): Runs {
     if (queued.has(sessionId) || !projections.isWaiting(sessionId)) {
       return { opIds: [] };
     }
-    const entry = live.get(sessionId);
     const unreached = outOfReach(sessionId);
-    const opIds = cancelDelivery(sessionId, unreached === null ? entry?.run.maybeWritten : NOTHING);
+    const opIds = cancelDelivery(sessionId, maybeWritten(sessionId));
     const about = unreached === null ? {} : { unreached };
     dropped(sessionId, opIds, { because, ...about });
     if (opIds.length > 0) {
@@ -2377,10 +2431,7 @@ export function createRuns(deps: RunsDeps): Runs {
   const takeHeldBack = (sessionId: string, opId: string): TakenBack | null => {
     const unreached = outOfReach(sessionId);
     const held = unsentIds.all(sessionId).map(({ uuid }) => uuid);
-    if (
-      !held.includes(opId) ||
-      (unreached === null && live.get(sessionId)?.run.maybeWritten.has(opId) === true)
-    ) {
+    if (!held.includes(opId) || maybeWritten(sessionId).has(opId)) {
       return null;
     }
     const others = new Set(held.filter((uuid) => uuid !== opId));
@@ -2406,14 +2457,14 @@ export function createRuns(deps: RunsDeps): Runs {
   const cutOff = (sessionId: string, failure: HubError): HubError | null => {
     const entry = live.get(sessionId);
     const problem = failure.detail?.problem;
-    return entry?.cut === true && !entry.run.attached && problem !== undefined && LINK_PROBLEMS.has(problem)
-      ? new HubError(
-          failure.code,
-          failure.message,
-          failure.retry,
-          reasonDetail("machine_lost", { machine: whoOf(entry.grantId).machine }),
-        )
-      : null;
+    if (entry === undefined || problem === undefined || !LINK_PROBLEMS.has(problem)) {
+      return null;
+    }
+    const why =
+      entry.cut && !entry.run.attached
+        ? reasonDetail("machine_lost", { machine: whoOf(entry.grantId).machine })
+        : unwritable(sessionId);
+    return why === null ? null : new HubError(failure.code, failure.message, failure.retry, why);
   };
 
   const explain = async (sessionId: string, failure: HubError): Promise<HubError> => {
@@ -2787,8 +2838,13 @@ export function createRuns(deps: RunsDeps): Runs {
     },
     interrupt(sessionId) {
       return wrap(sessionId, async () => {
-        if (projections.isWaiting(sessionId) && live.get(sessionId)?.run.attached !== true) {
-          return takeBack(sessionId, "stopped");
+        const failed = unwritable(sessionId);
+        if (
+          projections.isWaiting(sessionId) &&
+          (failed !== null || live.get(sessionId)?.run.attached !== true)
+        ) {
+          const taken = takeBack(sessionId, "stopped");
+          return failed !== null && isAtWork(sessionId) ? { ...taken, failed } : taken;
         }
         const entry = requireLive(sessionId);
         const waits =
@@ -2832,7 +2888,7 @@ export function createRuns(deps: RunsDeps): Runs {
     },
     question(sessionId, request, waitMs) {
       const requireReach = (): void => {
-        const away = outOfReach(sessionId);
+        const away = outOfReach(sessionId) ?? unwritable(sessionId);
         if (away !== null) {
           throw new HubError("machine_offline", "the hub cannot reach the machine", false, away);
         }
@@ -2885,10 +2941,11 @@ export function createRuns(deps: RunsDeps): Runs {
               entry.run.later(options);
               linkLost(sessionId, entry);
               return failure.detail === undefined || LINK_PROBLEMS.has(failure.detail.problem)
-                ? reasonDetail("machine_lost", { machine: whoOf(entry.grantId).machine })
+                ? (unwritable(sessionId) ??
+                    reasonDetail("machine_lost", { machine: whoOf(entry.grantId).machine }))
                 : failure.detail;
             }
-            return outOfReach(sessionId);
+            return outOfReach(sessionId) ?? unwritable(sessionId);
           }
           return null;
         }),

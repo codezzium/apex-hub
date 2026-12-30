@@ -360,6 +360,7 @@ export interface RunHostPort
 export interface ClaudeRunEvents {
   readonly onLine?: (line: RunLine, classified: ClassifiedLine) => void;
   readonly onAttachEnd?: (end: AttachEnd) => void;
+  readonly onWriterEnd?: () => void;
   readonly onFault?: (error: unknown) => void;
   readonly onLimited?: (limit: LimitHit) => void;
   readonly onRateInfo?: (info: object) => void;
@@ -451,6 +452,8 @@ const SAVE_FILES = { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: "1" };
 const UNREAD_STATES: ReadonlySet<string> = new Set(["cancelled", "discarded"]);
 const WAITS = { catchUpMs: 30_000, writeMs: 60_000, replyMs: 5000 };
 const RESULT_WAIT_MS = 5000;
+const END_WAIT_MS = 5000;
+const LOST_END_WAIT_MS = 1500;
 const STEPS_AT_ONCE = 16;
 const TELLS_AT_ONCE = 32;
 const MOST_IN_LINE = 1000;
@@ -461,9 +464,21 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function settlesWithin(done: Promise<unknown>, waitMs: number): Promise<boolean> {
+  const { promise: late, resolve } = Promise.withResolvers<false>();
+  const timer = setTimeout(() => resolve(false), waitMs);
+  try {
+    return await Promise.race([done.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class ClaudeRun {
   private attachment: Attachment | null = null;
   private writer: RunWriter | null = null;
+  private writerOver = false;
+  private refusedLink = false;
   private turnOpen = false;
   private refused = false;
   private refusal: string | null = null;
@@ -527,6 +542,10 @@ export class ClaudeRun {
     return this.attachment !== null && this.ended === null;
   }
 
+  get unwritable(): boolean {
+    return this.attached && this.refusedLink && (this.writer === null || this.writerOver);
+  }
+
   standInLine(uuids: readonly string[]): void {
     for (const uuid of uuids) {
       this.inLine.add(uuid);
@@ -572,6 +591,17 @@ export class ClaudeRun {
   }
 
   async connect(): Promise<RunInfo> {
+    try {
+      const info = await this.link();
+      this.refusedLink = false;
+      return info;
+    } catch (error) {
+      this.refusedLink = true;
+      throw error;
+    }
+  }
+
+  private async link(): Promise<RunInfo> {
     const runId = this.launch.runId;
     await this.host.reach?.();
     const info = await this.host.inspect(runId);
@@ -588,13 +618,7 @@ export class ClaudeRun {
       }
     });
     this.attachment = attachment;
-    void attachment.done.then((end) => {
-      if (this.attachment === attachment) {
-        this.leaveQuestions();
-        this.ended = end;
-        this.events.onAttachEnd?.(end);
-      }
-    });
+    void attachment.done.then((end) => this.endReading(attachment, end));
     let seen = attachment.received();
     let movedAt = Date.now();
     while (seen < info.outSize && this.ended === null) {
@@ -608,8 +632,22 @@ export class ClaudeRun {
         movedAt = Date.now();
       }
     }
+    if (info.state === "exited") {
+      void this.endWithin(attachment, info.outSize);
+    }
+    if (info.state === "lost" && !(await settlesWithin(attachment.done, LOST_END_WAIT_MS))) {
+      throw new RunError("not_writable", `run ${runId} can be read but not written to`);
+    }
     if (info.state === "running" || info.state === "starting") {
-      this.writer = await this.host.writer(runId);
+      const writer = await this.host.writer(runId);
+      this.writer = writer;
+      this.writerOver = false;
+      void writer.done.then(() => {
+        if (this.writer === writer) {
+          this.writerOver = true;
+          this.events.onWriterEnd?.();
+        }
+      });
       this.written.clear();
       void this.payOwed();
       if (this.ultracode) {
@@ -628,6 +666,22 @@ export class ClaudeRun {
       await this.ask(["list_models", "get_settings"]).catch(() => undefined);
     }
     return info;
+  }
+
+  private endReading(attachment: Attachment, end: AttachEnd): void {
+    if (this.attachment === attachment && this.ended === null) {
+      this.leaveQuestions();
+      this.ended = end;
+      this.events.onAttachEnd?.(end);
+    }
+  }
+
+  private async endWithin(attachment: Attachment, outSize: number): Promise<void> {
+    if ((await settlesWithin(attachment.done, END_WAIT_MS)) || attachment.received() < outSize) {
+      return;
+    }
+    this.endReading(attachment, { kind: "ended", offsets: attachment.offsets() });
+    await attachment.detach().catch(() => undefined);
   }
 
   private guarded(work: () => void): void {
@@ -1179,7 +1233,9 @@ export class ClaudeRun {
     const info = await this.host.stop(this.launch.runId, reason, graceMs);
     const attachment = this.attachment;
     if (attachment !== null) {
-      await Promise.race([attachment.done, delay(5000)]);
+      await (info.state === "exited"
+        ? this.endWithin(attachment, info.outSize)
+        : settlesWithin(attachment.done, END_WAIT_MS));
     }
     return info;
   }

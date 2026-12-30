@@ -11,6 +11,7 @@ export const CHAT_TR = {
   "chat.status.failed": "hata",
   "chat.status.offline": "makineye ulaşılamıyor",
   "chat.status.message_waiting": "mesaj bekliyor",
+  "chat.status.mute": "Claude'a yazılamıyor",
   "chat.status.away": "hub'a bağlantı yok",
   "chat.status.background": "arka planda çalışıyor",
   "chat.background.title": "Arka planda çalışanlar",

@@ -357,6 +357,7 @@ function StatusLabel({
 }) {
   const closed = session.status !== "message_waiting" && isMachineClosed(session.problem ?? null);
   const status = away || closed ? "offline" : session.status;
+  const mute = status === "offline" && session.problem?.problem === "claude_unwritable";
   const work = status === "background" ? backgroundLabel(i18n, session.tasks) : "";
   const first = useRef<string | null>(status);
   if (first.current !== status) {
@@ -367,7 +368,7 @@ function StatusLabel({
       <span className="state" data-status={status}>
         <span className="sdot" />
         <span className="state-text" key={status} data-still={first.current !== null || undefined}>
-          {i18n.t(away ? "chat.status.away" : `chat.status.${status}`)}
+          {i18n.t(away ? "chat.status.away" : mute ? "chat.status.mute" : `chat.status.${status}`)}
         </span>
         {work === "" ? null : <span className="state-work">· {work}</span>}
       </span>

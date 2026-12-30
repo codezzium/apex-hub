@@ -42,6 +42,7 @@ export type RunErrorCode =
   | "setup_failed"
   | "run_missing"
   | "not_running"
+  | "not_writable"
   | "still_running"
   | "start_timeout"
   | "write_lost"

@@ -67,6 +67,7 @@ const STILL_TRYING: ReadonlySet<string> = new Set([
   "file_not_saved",
   "message_lost",
 ]);
+const NEEDS_ADVICE: ReadonlySet<string> = new Set([...FIXES.keys(), "claude_unwritable"]);
 const ANSWERS: ReadonlySet<Row["type"]> = new Set(["assistant", "thinking", "tool", "result", "permission"]);
 
 const INSTALL_CLAUDE = "curl -fsSL https://claude.ai/install.sh | bash";
@@ -373,7 +374,7 @@ function restOf(i18n: I18n, reason: ProblemReason, next: string | undefined, aft
   }
   if (after === "waits") {
     const waits = i18n.t("chat.notice.waits");
-    return next === undefined || !FIXES.has(reason.problem) ? waits : `${next} ${waits}`;
+    return next === undefined || !NEEDS_ADVICE.has(reason.problem) ? waits : `${next} ${waits}`;
   }
   return after === null ? (next ?? "") : sendAgain(i18n, next);
 }

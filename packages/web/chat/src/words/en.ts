@@ -11,6 +11,7 @@ export const CHAT_EN = {
   "chat.status.failed": "failed",
   "chat.status.offline": "machine unreachable",
   "chat.status.message_waiting": "message waiting",
+  "chat.status.mute": "cannot write to Claude",
   "chat.status.away": "no connection to the hub",
   "chat.status.background": "working in the background",
   "chat.background.title": "Running in the background",

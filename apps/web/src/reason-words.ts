@@ -72,6 +72,10 @@ const en: Words = {
   ],
   session_stopped: ["The session was stopped before the message arrived.", "Send it again."],
   claude_ended: ["Claude closed before it got the message.", "The hub tries again by itself."],
+  claude_unwritable: [
+    "The hub sees Claude on {machine} but cannot write to it.",
+    "The hub keeps trying to connect. If this stays, press Stop, then send your message; Claude starts anew.",
+  ],
   message_taken: ["Claude is already reading this message.", "To stop its work, press Interrupt."],
   answer_first: ["Claude waits for your answer.", "Answer it first, then send the message."],
   claude_no_answer: ["Claude did not answer in time.", "Try again in a moment."],
@@ -957,6 +961,10 @@ const tr: Words = {
   ],
   session_stopped: ["Mesaj ulaşmadan oturum durduruldu.", "Yeniden gönder."],
   claude_ended: ["Claude mesajı almadan kapandı.", "Hub kendiliğinden yeniden dener."],
+  claude_unwritable: [
+    "Hub {machine} makinesindeki Claude'u görüyor ama ona yazamıyor.",
+    "Hub yeniden bağlanmayı deniyor. Böyle kalırsa Durdur'a bas, sonra mesajını gönder; Claude yeniden başlar.",
+  ],
   message_taken: ["Claude bu mesajı okumaya başladı.", "İşini durdurmak istersen Kes'e bas."],
   answer_first: ["Claude senden cevap bekliyor.", "Önce onu cevapla, sonra mesajı gönder."],
   claude_no_answer: ["Claude zamanında cevap vermedi.", "Biraz sonra yeniden dene."],

@@ -60,6 +60,11 @@ export const REASONS = {
   cannot_start: reason("conflict", "this session can no longer be started", []),
   session_stopped: reason("conflict", "the session was stopped", []),
   claude_ended: reason("machine_offline", "claude ended before the message was written", []),
+  claude_unwritable: reason(
+    "machine_offline",
+    "the hub reads what claude writes on {machine} but cannot write to it",
+    ["machine"],
+  ),
   message_taken: reason("conflict", "claude is already reading this message", []),
   answer_first: reason("conflict", "claude waits for an answer; answer it first", []),
   claude_no_answer: reason("delivery_failed", "claude did not answer in time", []),

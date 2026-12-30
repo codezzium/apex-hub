@@ -36,6 +36,10 @@ const i18n = (() => {
         claude_missing: ["{machine} makinesinde Claude Code yok.", "Kur."],
         folder_gone: ["{folder} klasörü yok.", "Geri koy."],
         machine_lost: ["{machine} bağlantısı koptu."],
+        claude_unwritable: [
+          "Hub {machine} makinesindeki Claude'u görüyor ama ona yazamıyor.",
+          "Hub yeniden bağlanmayı deniyor. Böyle kalırsa Durdur'a bas, sonra mesajını gönder; Claude yeniden başlar.",
+        ],
       }),
     );
   }
@@ -3520,6 +3524,46 @@ describe("renderMarkdown", () => {
         (card) => card.querySelector(".alert-title")?.textContent,
       ),
     ).toEqual(["Mesajın Claude'a ulaşmadı."]);
+  });
+
+  test("a Claude that cannot be written to says what to do while the message waits and after it was given up", () => {
+    seq = 0;
+    const mute = { problem: "claude_unwritable", params: { machine: "ev" } };
+    const next =
+      "Hub yeniden bağlanmayı deniyor. Böyle kalırsa Durdur'a bas, sonra mesajını gönder; Claude yeniden başlar.";
+    const sent = item("user_input", { text: "bir" });
+    let taken = 0;
+    const { container } = render({
+      items: [sent, reasonNotice("delivery_retry", mute)],
+      session: session({ status: "message_waiting", problem: mute }),
+      onTakeBack: () => {
+        taken += 1;
+      },
+    });
+    const card = () => {
+      const cards = [...container.querySelectorAll(".chat-notice")];
+      expect(cards).toHaveLength(1);
+      return [".alert-title", ".alert-desc"].map((part) => cards[0]?.querySelector(part)?.textContent);
+    };
+    expect(card()).toEqual([
+      "Hub ev makinesindeki Claude'u görüyor ama ona yazamıyor.",
+      `${next} Mesajın bekliyor, düzelince kendiliğinden gider.`,
+    ]);
+    click(container.querySelector(".chat-notice .notice-acts .btn") ?? undefined);
+    expect(taken).toBe(1);
+    act(() =>
+      root?.render(
+        view({
+          items: [sent, reasonNotice("delivery_failed", mute, { gaveUp: true })],
+          session: session({ status: "offline", problem: mute }),
+        }),
+      ),
+    );
+    expect(container.querySelector(".state-text")?.textContent).toBe("Claude'a yazılamıyor");
+    expect(card()).toEqual([
+      "Mesajın Claude'a ulaşmadı.",
+      `Hub ev makinesindeki Claude'u görüyor ama ona yazamıyor. ${next}`,
+    ]);
   });
 
   test("a member of a team is sent to the people who can confirm the key", async () => {

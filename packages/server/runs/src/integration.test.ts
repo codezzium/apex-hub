@@ -302,4 +302,53 @@ describe.skipIf(env === null)("claude runs over SSH with the fake claude", () =>
     },
     LONG,
   );
+
+  test(
+    "a claude the machine takes for gone is read but not written to, and is written to again when it is known",
+    async () => {
+      const spec = launch();
+      const dir = `$HOME/.local/state/apex-hub/${hubId}/runs/${spec.runId}`;
+      const store = new MemoryRunStore();
+      let writers = 0;
+      let end = "";
+      const run = new ClaudeRun(host, spec, store, {
+        onWriterEnd: () => {
+          writers += 1;
+        },
+        onAttachEnd: ({ kind }) => {
+          end = kind;
+        },
+      });
+      await run.start();
+      await run.send("say bir", randomUUID());
+      await until(() => store.texts().includes("bir") && !run.busy, "first reply");
+
+      await connection.exec(`kill -TERM "$(cat "${dir}/writer")"`);
+      await until(() => writers === 1, "the end of the input channel");
+      expect([run.attached, run.unwritable, end]).toEqual([true, false, ""]);
+      await expect(run.send("say iki", randomUUID())).rejects.toMatchObject({ code: "write_lost" });
+
+      const child = (
+        await connection.exec(
+          `cp "${dir}/boot" "${dir}/boot.kept"; echo other >"${dir}/boot"; cat "${dir}/child"`,
+        )
+      ).stdout.trim();
+      expect((await host.inspect(spec.runId)).state).toBe("lost");
+      await expect(run.connect()).rejects.toMatchObject({ code: "not_writable" });
+      expect([run.attached, run.unwritable, end]).toEqual([true, true, ""]);
+
+      await connection.exec(`mv "${dir}/boot.kept" "${dir}/boot"`);
+      expect((await run.connect()).state).toBe("running");
+      expect(run.unwritable).toBe(false);
+      await until(() => store.texts().includes("iki") && !run.busy, "the reply to the message that waited");
+      expect(store.texts().filter((text) => text === "iki")).toHaveLength(1);
+
+      await connection.exec(`echo other >"${dir}/boot"`);
+      await expect(run.connect()).rejects.toMatchObject({ code: "not_writable" });
+      expect((await run.stop("stopped", 500)).state).toBe("exited");
+      expect([run.attached, end]).toEqual([false, "ended"]);
+      await connection.exec(`kill -KILL ${child}`);
+    },
+    LONG,
+  );
 });
