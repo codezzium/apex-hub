@@ -39,16 +39,21 @@ const OWNED = `owned() {
 }`;
 
 const BOOT = `boot_of() {
-  cat /proc/sys/kernel/random/boot_id 2>/dev/null || awk '{ print $1, $22 }' "/proc/$(cat "$1/pid" 2>/dev/null)/stat" 2>/dev/null
+  cat /proc/sys/kernel/random/boot_id 2>/dev/null ||
+    { tr '\\000' ' ' 2>/dev/null <"/proc/$(cat "$1/pid")/cmdline" | grep -q -- "/\${1##*/}/wrapper" && cat "$1/pid"; } 2>/dev/null
+}
+same_boot() {
+  [ -s "$1/boot" ] || return 0
+  read -r was _ <"$1/boot"
+  [ "$was" = "$(boot_of "$1")" ]
 }`;
 
 const STATE = `${BOOT}
 state_of() {
   e=$1
   c=$(cat "$e/child" 2>/dev/null)
-  b=$(boot_of "$e")
   if [ -s "$e/exit" ]; then s=exited
-  elif [ -s "$e/boot" ] && [ "$(cat "$e/boot")" != "$b" ]; then s=lost
+  elif ! same_boot "$e"; then s=lost
   elif [ -n "$c" ] && kill -0 "$c" 2>/dev/null; then s=running
   elif [ -z "$c" ] && [ -s "$e/pid" ] && kill -0 "$(cat "$e/pid")" 2>/dev/null; then s=starting
   else s=lost
@@ -165,8 +170,7 @@ if [ -s "$d/exit" ]; then echo "exit $(cat "$d/exit")"; exit 0; fi
 [ -s "$d/reason" ] || { printf '%s\\n' "$3" >"$d/reason.tmp" && mv -f -- "$d/reason.tmp" "$d/reason"; }
 c=$(cat "$d/child" 2>/dev/null)
 g=$(cat "$d/pid" 2>/dev/null)
-b=$(boot_of "$d")
-if [ -s "$d/boot" ] && [ "$(cat "$d/boot")" != "$b" ]; then
+if ! same_boot "$d"; then
   c= g=
 elif ! owned "$g" "$2"; then
   g=

@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { remoteCommand, ScriptError, shQuote } from "./quote";
@@ -126,6 +134,91 @@ describe("wrapperScript", () => {
       expect(script).not.toContain("$'");
       expect(script).not.toMatch(/(^|[;{\s])local\s+[A-Za-z_]/m);
     }
+  });
+});
+
+describe("a machine that does not number its starts", () => {
+  const nameless = (script: string): string =>
+    script.replaceAll("/proc/sys/kernel/random/boot_id", "/proc/no-such-file");
+  const RUN_ID = "r_clock";
+
+  const withRun = async (
+    wrapper: string,
+    work: (
+      inspect: () => string,
+      dir: string,
+      stop: () => string,
+      over: Promise<number>,
+    ) => Promise<void> | void,
+  ): Promise<void> => {
+    const home = mkdtempSync(join(tmpdir(), "apex-boot-")).replaceAll("\\", "/");
+    const dir = `${home}/.local/state/apex-hub/hub/runs/${RUN_ID}`;
+    mkdirSync(dir, { recursive: true });
+    for (const name of ["out", "err"]) {
+      writeFileSync(join(dir, name), "");
+    }
+    writeFileSync(join(dir, "wrapper"), wrapper);
+    const sh = (script: string, ...more: string[]): string =>
+      Bun.spawnSync(["sh", "-c", nameless(script), "sh", "hub", RUN_ID, ...more], {
+        env: { ...process.env, HOME: home },
+      }).stdout.toString();
+    const child = Bun.spawn(["sh", `${dir}/wrapper`, dir], { stdout: "ignore", stderr: "ignore" });
+    try {
+      for (let i = 0; i < 200 && !existsSync(join(dir, "ready")); i++) {
+        await Bun.sleep(25);
+      }
+      await work(
+        () => /state=(\S+)/.exec(sh(INSPECT_SCRIPT))?.[1] ?? "",
+        dir,
+        () => sh(STOP_SCRIPT, "stopped", "20"),
+        child.exited,
+      );
+    } finally {
+      child.kill();
+      await child.exited;
+      rmSync(home, { recursive: true, force: true });
+    }
+  };
+
+  const boot = wrapperScript({ argv: ["claude"], cwd: "~" });
+  const marks = nameless(boot.slice(0, boot.indexOf("sleep 2147483647")));
+  const alive = `${marks}echo "$$" >"$d/child"\n: >"$d/ready"\nwhile :; do sleep 0.1; done\n`;
+
+  test("a run stays itself when the clock moves, also one an older hub started", async () => {
+    await withRun(alive, (inspect, dir) => {
+      const pid = readFileSync(join(dir, "pid"), "utf8").trim();
+      expect(readFileSync(join(dir, "boot"), "utf8").trim()).toBe(pid);
+      expect(inspect()).toBe("running");
+      writeFileSync(join(dir, "boot"), `${pid} 23588186\n`);
+      expect(inspect()).toBe("running");
+    });
+  });
+
+  test("a stop after the clock moved ends the run", async () => {
+    await withRun(alive, async (_inspect, dir, stop, over) => {
+      const pid = readFileSync(join(dir, "pid"), "utf8").trim();
+      writeFileSync(join(dir, "boot"), `${pid} 23588186\n`);
+      expect(stop()).toBe("exit 137\n");
+      const ended = await Promise.race([over.then(() => "ended"), Bun.sleep(2000).then(() => "still there")]);
+      expect(ended).toBe("ended");
+    });
+  });
+
+  test("another process with the number of an old run is not that run", async () => {
+    await withRun(alive, (inspect, dir) => {
+      const other = join(dir, "..", "r_other");
+      const pid = readFileSync(join(dir, "pid"), "utf8").trim();
+      writeFileSync(join(dir, "boot"), "1 23588186\n");
+      expect(inspect()).toBe("lost");
+      mkdirSync(other);
+      for (const name of ["pid", "child", "boot"]) {
+        writeFileSync(join(other, name), `${pid}\n`);
+      }
+      const listed = Bun.spawnSync(["sh", "-c", nameless(LIST_SCRIPT), "sh", "hub"], {
+        env: { ...process.env, HOME: join(dir, "../../../../../..").replaceAll("\\", "/") },
+      }).stdout.toString();
+      expect(listed).toMatch(/run=r_other state=lost/);
+    });
   });
 });
 
