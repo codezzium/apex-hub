@@ -276,6 +276,7 @@ describe("a record that is named in more than one folder", () => {
     await mkdir(join(fileIn(to, linked), ".."), { recursive: true });
     await link(fileIn(from, linked), fileIn(to, linked));
     await copyFile(fileIn(from, copied), fileIn(to, copied));
+    await utimes(fileIn(to, copied), NOW - 600, NOW - 600);
     expect([await place(copied, to), await place(copied, from)]).toEqual(["newest", "newest"]);
     await utimes(fileIn(to, copied), NOW - 60, NOW - 60);
     expect([await place(linked, to), await place(linked, from)]).toEqual(["newest", "newest"]);
