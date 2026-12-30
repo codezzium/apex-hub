@@ -13,7 +13,7 @@ import { renderMarkdown } from "./markdown";
 import type { ForkFrom } from "./message-menu";
 import { ModePanel } from "./mode-panel";
 import { type ChatModel, modelName } from "./options";
-import type { HubSlashCommand, SlashCommandInfo } from "./slash-menu";
+import { closest, type HubSlashCommand, type SlashCommandInfo, slashEntries } from "./slash-menu";
 import { CHAT_STRINGS } from "./strings";
 
 let root: Root | null = null;
@@ -2456,12 +2456,56 @@ describe("ChatView with live data", () => {
       ["update-claude", ""],
       ["clear", "deneme 2"],
     ]);
+    await type("/res");
+    expect(names()).toEqual(["/resume", "/clear"]);
+    expect(highlighted()).toBe("/resume");
+    const hints = [...container.querySelectorAll(".slash-item")].map((row) =>
+      row.textContent?.includes("(/reset)"),
+    );
+    expect(hints).toEqual([false, true]);
+    await type("/new");
+    expect(highlighted()).toBe("/clear");
     await type("/resu");
     expect(names()).toEqual(["/resume"]);
     await type("/resume kargo ücreti");
     key("Enter", { ctrlKey: true });
     expect(ran.at(-1)).toEqual(["resume", "kargo ücreti"]);
     expect(sent).toEqual(["/deploy staging"]);
+  });
+
+  test("the command that fits best is marked, also when one with a fitting second name stands above it", () => {
+    const own = (name: string, aliases: readonly string[] = []): SlashCommandInfo => ({
+      name,
+      description: "",
+      argumentHint: "",
+      aliases,
+    });
+    const claude = [own("deep-research"), own("newsletter"), own("release"), own("usage", ["cost", "stats"])];
+    const marked = (query: string): string | undefined => {
+      const { hub, claude: theirs } = slashEntries(i18n, query, claude);
+      const all = [...hub, ...theirs];
+      return all[closest(all)]?.command.name;
+    };
+    expect(
+      ["", "r", "re", "res", "rese", "rel", "ne", "new", "news", "sea", "co", "cost", "stat", "zzz"].map(
+        marked,
+      ),
+    ).toEqual([
+      "update-claude",
+      "resume",
+      "resume",
+      "resume",
+      "clear",
+      "release",
+      "newsletter",
+      "clear",
+      "newsletter",
+      "deep-research",
+      "usage",
+      "usage",
+      "usage",
+      undefined,
+    ]);
   });
 
   test("a saved draft that starts with a slash does not open the menu until the person types", async () => {

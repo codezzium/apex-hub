@@ -144,6 +144,7 @@ import {
   withoutAskingTools,
 } from "./rows";
 import {
+  closest,
   type HubSlashCommand,
   hubCommandOf,
   type SlashCommandsPort,
@@ -1216,18 +1217,18 @@ const Composer = memo(function Composer({
   const mentionOpen = mention !== null && paths.some((path) => path !== mention.query);
   const listed = mentionOpen ? `@${mention.query}` : query;
   const [activeFor, setActiveFor] = useState(listed);
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState<number | null>(null);
   const [marked, setMarked] = useState<string | null>(null);
   const [moved, setMoved] = useState(false);
   if (activeFor !== listed) {
     setActiveFor(listed);
-    setActive(0);
+    setActive(null);
     setMarked(null);
     setMoved(false);
   }
   const markedAt = marked === null ? -1 : paths.indexOf(marked);
   const count = mentionOpen ? paths.length : options.length;
-  const current = mentionOpen ? Math.max(0, markedAt) : count === 0 ? -1 : Math.min(active, count - 1);
+  const current = mentionOpen ? Math.max(0, markedAt) : Math.min(active ?? closest(options), count - 1);
   useLayoutEffect(() => {
     if (caretAfter.current !== null) {
       area.current?.setSelectionRange(caretAfter.current, caretAfter.current);

@@ -2608,6 +2608,9 @@ button.file-pic:focus-visible {
 
 .slash-hint {
   flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: var(--text-xs);

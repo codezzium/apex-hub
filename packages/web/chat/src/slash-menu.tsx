@@ -79,6 +79,8 @@ export function useClaudeCommands(
 export interface SlashEntry {
   readonly pick: SlashPick;
   readonly command: SlashCommandInfo;
+  readonly rank: number;
+  readonly alias?: string;
 }
 
 export function slashQuery(text: string): string | null {
@@ -96,19 +98,26 @@ export function hubCommandOf(text: string): { readonly name: HubSlashCommand; re
   return found === undefined ? null : { name: found.name, args: (match[2] ?? "").trim() };
 }
 
-function matches(command: SlashCommandInfo, query: string): number {
-  if (command.name.startsWith(query) || command.aliases.some((alias) => alias.startsWith(query))) {
-    return 0;
-  }
-  return query !== "" && command.name.includes(query) ? 1 : -1;
+interface Found<T> {
+  readonly command: T;
+  readonly rank: number;
+  readonly alias?: string;
 }
 
-function filtered<T extends SlashCommandInfo>(commands: readonly T[], query: string): T[] {
-  const scored = commands
-    .map((command, index) => ({ command, index, score: matches(command, query) }))
-    .filter((entry) => entry.score >= 0);
-  scored.sort((a, b) => a.score - b.score || a.index - b.index);
-  return scored.map((entry) => entry.command);
+function found<T extends SlashCommandInfo>(command: T, query: string): Found<T> | null {
+  const { name, aliases } = command;
+  const alias = aliases.includes(query) ? query : aliases.find((other) => other.startsWith(query));
+  if (name === query || (name.startsWith(query) && alias !== query)) {
+    return { command, rank: name === query ? 0 : 1 };
+  }
+  if (alias !== undefined) {
+    return { command, rank: alias === query ? 0 : 2, alias };
+  }
+  return name.includes(query) ? { command, rank: 3 } : null;
+}
+
+function filtered<T extends SlashCommandInfo>(commands: readonly T[], query: string): Found<T>[] {
+  return commands.flatMap((command) => found(command, query) ?? []).sort((a, b) => a.rank - b.rank);
 }
 
 export function slashEntries(
@@ -116,7 +125,8 @@ export function slashEntries(
   query: string,
   claude: readonly SlashCommandInfo[] | null,
 ): { readonly hub: readonly SlashEntry[]; readonly claude: readonly SlashEntry[] } {
-  const hub = filtered(HUB_COMMANDS, query).map((command) => ({
+  const hub = filtered(HUB_COMMANDS, query).map(({ command, ...match }) => ({
+    ...match,
     pick: { kind: "hub", name: command.name } as const,
     command: { ...command, description: i18n.t(`chat.slash.hub.${command.name}`) },
   }));
@@ -124,8 +134,13 @@ export function slashEntries(
   const own = filtered(
     (claude ?? []).filter((command) => !taken.has(command.name)),
     query,
-  ).map((command) => ({ pick: { kind: "claude", name: command.name } as const, command }));
+  ).map((match) => ({ ...match, pick: { kind: "claude", name: match.command.name } as const }));
   return { hub, claude: own };
+}
+
+export function closest(entries: readonly SlashEntry[]): number {
+  const best = Math.min(...entries.map(({ rank }) => rank));
+  return entries.findIndex(({ rank }) => rank === best);
 }
 
 export function SlashMenu({
@@ -187,6 +202,7 @@ export function SlashMenu({
       onClick={() => onPick(entry)}
     >
       <span className="slash-name">/{entry.command.name}</span>
+      {entry.alias === undefined ? null : <span className="slash-hint">(/{entry.alias})</span>}
       {entry.command.argumentHint === "" ? null : (
         <span className="slash-hint">{entry.command.argumentHint}</span>
       )}
