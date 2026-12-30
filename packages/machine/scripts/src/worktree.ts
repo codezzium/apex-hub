@@ -12,7 +12,7 @@ const BIG_FILE_MB = 16;
 const INNER_LIMIT = 20;
 const SLOW_PATCH = 3;
 
-const ENTER = `p=$1 f=\${2:-} o=\${3:-} c=\${4:+-U$4}
+export const GIT_ENTER = `p=$1 f=\${2:-} o=\${3:-} c=\${4:+-U$4} h=\${5:-}
 case $p in "~") p=$HOME ;; "~/"*) p=$HOME/\${p#"~/"} ;; esac
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_LITERAL_PATHSPECS=1 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none
 leave() { printf '\\0${HEAD}\\0%s\\0${END}\\0' "$1"; exit 0; }
@@ -54,7 +54,7 @@ e=$?
 [ $e != 1 ] || { b=$($g hash-object -t tree --stdin </dev/null 2>/dev/null); e=$?; }
 [ $e = 0 ] || stuck $e`;
 
-export const WORKTREE_SCRIPT = `${ENTER}
+export const WORKTREE_SCRIPT = `${GIT_ENTER}
 X=\${w#true}
 X=\${X#?}
 export X
@@ -94,9 +94,21 @@ printf '\\0${END}\\0'
 exit 0
 `;
 
-export const PATCH_SCRIPT = `${ENTER}
+export const PATCH_START_LINE = `printf '${PATCH}\\0'`;
+
+export const PATCH_REST = `} </dev/null 2>/dev/null | awk '
+  BEGIN { code = 2 }
+  /^\\// { code = $0 == "/0" ? 0 : $0 ~ /^\\/(124|143)$/ ? ${SLOW_PATCH} : 2; next }
+  { size += length($0) + 1; if (size > ${PATCH_BYTES}) { code = 1; exit } print }
+  END { exit code }
+'
+printf '\\0%d\\0${END}\\0' $?
+exit 0
+`;
+
+export const PATCH_SCRIPT = `${GIT_ENTER}
 [ -n "$f" ] || leave refused
-printf '${PATCH}\\0'
+${PATCH_START_LINE}
 {
   $g "$@" diff-index --quiet $d "$b" -- "$f" \${o:+"$o"}
   e=$?
@@ -115,20 +127,12 @@ printf '${PATCH}\\0'
     [ $e = 1 ] && e=0
   fi
   printf '/%d\\n' $e
-} </dev/null 2>/dev/null | awk '
-  BEGIN { code = 2 }
-  /^\\// { code = $0 == "/0" ? 0 : $0 ~ /^\\/(124|143)$/ ? ${SLOW_PATCH} : 2; next }
-  { size += length($0) + 1; if (size > ${PATCH_BYTES}) { code = 1; exit } print }
-  END { exit code }
-'
-printf '\\0%d\\0${END}\\0' $?
-exit 0
-`;
+${PATCH_REST}`;
 
 type ChangeState = "added" | "modified" | "deleted" | "renamed" | "untracked" | "conflict";
 type ChangePart = "merge" | "staged" | "work";
 
-interface ChangedFile {
+export interface ChangedPath {
   readonly path: string;
   readonly from: string | null;
   readonly state: ChangeState;
@@ -140,7 +144,7 @@ interface ChangedFile {
 interface Worktree {
   readonly git: boolean;
   readonly branch: string | null;
-  readonly files: ChangedFile[];
+  readonly files: ChangedPath[];
   readonly more: number;
   readonly inner: string[];
 }
@@ -159,7 +163,7 @@ interface Part {
   readonly next: number;
 }
 
-type Lines = Pick<ChangedFile, "added" | "removed" | "from">;
+type Lines = Pick<ChangedPath, "added" | "removed" | "from">;
 
 interface Seen {
   readonly path: string;
@@ -193,7 +197,7 @@ function partAt(fields: readonly string[], start: number): Part | null {
   return null;
 }
 
-function linesOf(records: readonly string[], texts: readonly string[]): ReadonlyMap<string, Lines> {
+export function linesOf(records: readonly string[], texts: readonly string[]): ReadonlyMap<string, Lines> {
   const lines = new Map<string, Lines>();
   const count = (text: string | undefined): number | null =>
     text === undefined || text === "-" ? null : Number(text);
@@ -242,14 +246,14 @@ function filesOf(
   counted: Part | null,
   texts: readonly string[],
   prefix: string,
-): ChangedFile[] {
+): ChangedPath[] {
   const lines = linesOf(counted?.records ?? [], texts);
   const allCounted = counted?.finished === true && counted.left === 0;
   const seen = changed.records.flatMap((record) => seenIn(record, prefix) ?? []);
   const origins = new Set(
     seen.flatMap(({ path, state }) => (state === "added" ? (lines.get(path)?.from ?? []) : [])),
   );
-  const files = new Map<string, ChangedFile>();
+  const files = new Map<string, ChangedPath>();
   for (const { path, state, part, sameMode } of seen) {
     const { added = null, removed = null, from = null } = lines.get(path) ?? {};
     const nothing = !lines.has(path) || (added === 0 && removed === 0);
@@ -279,14 +283,16 @@ function innerOf(records: readonly string[], prefix: string): string[] {
     .slice(0, INNER_LIMIT);
 }
 
-export type WorktreeRefusal = "missing" | "owner" | "slow" | "refused";
+const REFUSALS = ["missing", "owner", "slow", "none", "gone"] as const;
+export type WorktreeRefusal = (typeof REFUSALS)[number] | "refused";
 
 export function worktreeRefusal(stdout: string): WorktreeRefusal {
   const fields = stdout.split("\0");
   const start = fields.indexOf(HEAD);
   const word = start < 0 ? null : fields[start + 1];
-  if (word === "missing" || word === "owner" || word === "slow") {
-    return word;
+  const known = REFUSALS.find((one) => one === word);
+  if (known !== undefined) {
+    return known;
   }
   const end = fields.lastIndexOf(END);
   return start < 0 && fields.includes(PATCH) && fields[end - 1] === String(SLOW_PATCH) ? "slow" : "refused";

@@ -145,7 +145,7 @@ describe("the changes of one file", () => {
     return { asks, asked };
   }
   const patch = (text: string, code = 0) => `/apex-patch\0${text}\0${String(code)}\0/end\0`;
-  const FILE = { repo: "", path: "src/a.ts", from: null, whole: false };
+  const FILE = { repo: "", commit: null, path: "src/a.ts", from: null, whole: false };
 
   test("is read in the repository it is in, and never outside the folder", async () => {
     const { asks, asked } = machine(() => patch("@@"));

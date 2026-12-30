@@ -10,6 +10,7 @@ import {
 } from "@apex-hub/protocol";
 import {
   type AnswerDetail,
+  type AskSession,
   type ChatOptions,
   type ChatPlaces,
   ChatView,
@@ -25,7 +26,6 @@ import {
   type OlderState,
   type RewindPort,
   restoreDraft,
-  type WorktreePort,
 } from "@apex-hub/web-chat";
 import { type I18n, reasonText, type TellFailure, toast, toastProblem, withSign } from "@apex-hub/web-kit";
 import { type Feed, type HubSnapshot, type HubStore, thinkingOf } from "@apex-hub/web-store";
@@ -63,7 +63,7 @@ import {
 
 export type Panel = { readonly sessionId: string } & (
   | { readonly kind: "servers"; readonly port: McpPort }
-  | { readonly kind: "changes"; readonly port: WorktreePort }
+  | { readonly kind: "changes"; readonly port: AskSession }
   | { readonly kind: "file"; readonly port: MachineFilePort; readonly file: FileRef }
   | {
       readonly kind: "rewind";
@@ -305,7 +305,7 @@ export const ChatPane = memo(function ChatPane({
     () => (openTerminal === undefined ? undefined : () => openTerminal(sessionId)),
     [openTerminal, sessionId],
   );
-  const worktree = useMemo(() => asks?.worktree(sessionId) ?? null, [asks, sessionId]);
+  const worktree = useMemo(() => asks?.beside(sessionId) ?? null, [asks, sessionId]);
   const openChanges = useCallback(() => {
     if (worktree !== null) {
       openPanel({ sessionId, kind: "changes", port: worktree });

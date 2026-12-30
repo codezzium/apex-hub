@@ -1,0 +1,463 @@
+.xp-head {
+  gap: 0.125rem;
+  padding-left: 0.5rem;
+}
+
+.xp-tabs {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  align-self: stretch;
+  gap: 0.125rem;
+  min-width: 0;
+  margin-block: -0.5rem;
+}
+
+.xp-tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0 0.625rem;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.xp-tab::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.625rem 0;
+  height: 2px;
+  background: transparent;
+}
+
+.xp-tab:hover,
+.xp-tab[aria-selected="true"] {
+  color: var(--foreground);
+}
+
+.xp-tab[aria-selected="true"]::after {
+  background: var(--foreground);
+}
+
+.xp-tab:focus-visible {
+  border-radius: calc(var(--radius) - 4px);
+  outline: 2px solid var(--ring);
+  outline-offset: -4px;
+}
+
+@container (max-width: 22rem) {
+  .xp-tab > svg {
+    display: none;
+  }
+}
+
+@container (max-width: 17.5rem) {
+  .xp-tab[aria-selected="false"] > svg {
+    display: block;
+  }
+
+  .xp-tab[aria-selected="false"] > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.xp-room {
+  min-width: 1.375rem;
+  font-style: normal;
+}
+
+.xp-count {
+  display: block;
+  padding: 0 0.3125rem;
+  border-radius: 999px;
+  background: var(--scm-badge);
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+  text-align: center;
+}
+
+.xp-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  height: 2.25rem;
+  margin: 0;
+  padding: 0 0.75rem 0 1rem;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.xp-bar > :not(.changes-branch, .git-repo) {
+  flex: none;
+}
+
+.xp-bar > .xp-place {
+  flex: 1;
+  overflow: hidden;
+  color: var(--foreground);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.xp-bar > .btn {
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--muted-foreground);
+}
+
+.xp-bar > .git-repo {
+  flex: 0 1 auto;
+  min-width: 6rem;
+  max-width: 60%;
+}
+
+.changes-dock > .changes-files {
+  padding-top: 0;
+}
+
+.changes-name[data-state="modified"],
+.changes-name[data-state="renamed"] {
+  color: var(--scm-modified);
+}
+
+.changes-name:is([data-state="added"], [data-state="untracked"]) {
+  color: var(--scm-added);
+}
+
+.changes-name:is([data-state="conflict"], [data-state="deleted"]) {
+  color: var(--scm-deleted);
+}
+
+.changes-line > .changes-name + .changes-state {
+  margin-left: auto;
+}
+
+.changes-row[data-ignored] > .changes-line {
+  color: var(--scm-quiet);
+}
+
+.changes-row[data-ignored] .file-icon {
+  opacity: 0.6;
+}
+
+.changes-file[data-link] > .changes-name::after,
+.changes-folder[data-link] > .changes-name::after {
+  content: " ↗";
+  color: var(--scm-quiet);
+}
+
+.xp-files .changes-row {
+  contain-intrinsic-height: auto var(--row);
+  content-visibility: auto;
+}
+
+.git-log ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.git-commit {
+  --git-line: var(--scm-badge);
+  position: relative;
+}
+
+.git-commit::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 calc(1rem - 1px);
+  width: 2px;
+  background: var(--git-line);
+  opacity: 0.55;
+}
+
+.git-commit:first-child::before {
+  top: calc(var(--git-row) / 2);
+}
+
+.git-log {
+  --git-row: 1.625rem;
+}
+
+.git-line {
+  min-height: var(--git-row);
+  gap: 0.5rem;
+  padding-left: calc(1rem - 0.3125rem);
+}
+
+.git-line > .changes-name {
+  flex: 1 100000 auto;
+  min-width: 40%;
+}
+
+.git-dot {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid var(--git-line);
+  border-radius: 999px;
+  background: var(--git-line);
+}
+
+.git-commit[data-head] .git-dot,
+.git-commit[data-merge] .git-dot {
+  background: var(--background);
+}
+
+.git-line > time {
+  flex: none;
+  min-width: 2rem;
+  color: var(--scm-quiet);
+  font-size: 0.75rem;
+  text-align: right;
+}
+
+.git-ref {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 1.375rem;
+  max-width: 7rem;
+  height: 1.125rem;
+  padding: 0 0.3125rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--scm-hover);
+  color: var(--scm-text);
+  font-size: 0.6875rem;
+}
+
+.git-ref > svg {
+  flex: none;
+}
+
+.git-ref > span:not(.say) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-ref[data-kind="head"] {
+  background: var(--scm-badge);
+  color: #fff;
+}
+
+.git-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  color: var(--foreground);
+}
+
+.git-body {
+  padding: 0.125rem 0 0.75rem;
+}
+
+.git-body > p:not(.fold-note) {
+  margin: 0;
+  padding: 0.125rem 0.75rem 0.125rem 2rem;
+}
+
+.git-body > .git-subject {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.git-body > .git-text {
+  max-height: 12rem;
+  overflow-y: auto;
+  color: var(--scm-quiet);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.git-body > .git-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.75rem;
+  padding-bottom: 0.375rem;
+  color: var(--scm-quiet);
+  font-size: 0.75rem;
+}
+
+.git-hash {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
+.git-hash:hover {
+  color: var(--foreground);
+}
+
+.git-hash:focus-visible {
+  outline: 1px solid var(--scm-badge);
+  outline-offset: 2px;
+}
+
+.git-wait {
+  margin: 0;
+  padding: 0.375rem 0.75rem 0.5rem 2rem;
+}
+
+.git-more {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  padding-block: 0.375rem;
+  color: var(--scm-quiet);
+  font-size: 0.75rem;
+}
+
+.dv-frame[data-read] {
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+
+.dv-frame[data-read] > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.diff-view > .changes-head > .seg {
+  flex: none;
+  margin-right: 0.25rem;
+}
+
+.cv-body .dv-gutter {
+  padding-right: 0.375rem;
+}
+
+.cv-mark,
+.cv-hit {
+  position: absolute;
+  top: calc(var(--from) * var(--dv-line));
+  height: calc(var(--lines) * var(--dv-line));
+}
+
+.cv-hit {
+  right: 0;
+  left: 0;
+  background: color-mix(in oklch, var(--scm-modified) 16%, transparent);
+  pointer-events: none;
+}
+
+.cv-mark {
+  left: calc(0.75rem + (var(--dv-digits) + 1) * 1ch - 0.25rem);
+  z-index: 1;
+  width: 0.625rem;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(90deg, var(--cv-tone) 0 3px, transparent 3px) 0.1875rem 0 no-repeat;
+  cursor: pointer;
+}
+
+.cv-mark:hover {
+  background: linear-gradient(90deg, var(--cv-tone) 0 6px, transparent 6px) 0.1875rem 0 no-repeat;
+}
+
+.cv-mark:focus-visible {
+  outline: 1px solid var(--ring);
+}
+
+.cv-mark[data-tone="deleted"] {
+  top: calc(var(--from) * var(--dv-line) - 0.3125rem);
+  height: 0.625rem;
+  background: var(--cv-tone);
+  clip-path: polygon(0.1875rem 0, 0.625rem 50%, 0.1875rem 100%);
+}
+
+.diff-view {
+  --cv-added: #2f8f3a;
+  --cv-changed: #0069cc;
+  --cv-deleted: #ad0707;
+}
+
+.dark .diff-view {
+  --cv-added: #72c892;
+  --cv-changed: #3994bc;
+  --cv-deleted: #f28772;
+}
+
+:is(.cv-mark, .dv-ruler i)[data-tone="added"] {
+  --cv-tone: var(--cv-added);
+}
+
+:is(.cv-mark, .dv-ruler i)[data-tone="changed"] {
+  --cv-tone: var(--cv-changed);
+}
+
+:is(.cv-mark, .dv-ruler i)[data-tone="deleted"] {
+  --cv-tone: var(--cv-deleted);
+}
+
+.dv-ruler i:is([data-tone="added"], [data-tone="changed"], [data-tone="deleted"]) {
+  right: 25%;
+  background: var(--cv-tone);
+}
+
+.changes-panel .changes-top > .xp-tabs {
+  align-self: center;
+  margin-block: 0;
+}
+
+.changes-panel .xp-bar {
+  margin-inline: -0.5rem;
+  padding-left: 0.75rem;
+}
+
+@media (pointer: coarse) {
+  .git-log {
+    --git-row: 2.75rem;
+  }
+
+  .xp-tab,
+  .git-hash {
+    min-height: 2.75rem;
+  }
+
+  .xp-bar {
+    height: 2.75rem;
+  }
+
+  .xp-bar > .btn {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+.diff-view .fv-none {
+  justify-content: center;
+  padding: 1.5rem 1rem;
+  text-align: center;
+}

@@ -220,6 +220,55 @@ describe("what the hub asks a running claude", () => {
         expect(await refused("patch", { path: "notes.txt", from: path })).toBe("path_bad");
       }
       expect(commands).toHaveLength(1);
+      const hash = "0123456789abcdef0123456789abcdef01234567";
+      await ask<FilePatch>("patch", { path: "notes.txt", from: null, commit: hash });
+      expect(commands.pop()?.endsWith(` 'notes.txt' '' '' '${hash}'`)).toBe(true);
+      stdout = "\0/apex-listing\0ok\0/in\0\0ok\0d:src\0f:a.ts\0/more\0\u0030\0./a.ts\0/end\0";
+      expect(await ask<unknown>("listing", { folders: ["", "src/cart"] })).toEqual({
+        folders: [
+          {
+            folder: "",
+            state: "ok",
+            more: 0,
+            entries: [
+              { name: "src", kind: "folder", link: false, ignored: false },
+              { name: "a.ts", kind: "file", link: false, ignored: true },
+            ],
+          },
+        ],
+      });
+      expect(commands.pop()?.endsWith(" apex '/srv/it'\\''s a shop' '' 'src/cart'")).toBe(true);
+      stdout = `\0/apex-log\0main\x001\t0\0${hash}\0\0dev\x001767000000\0\0First\0\0/0\0/end\0`;
+      expect(await ask<unknown>("commits", { repo: "api", skip: 50 })).toMatchObject({
+        branch: "main",
+        ahead: 1,
+        commits: [{ hash, subject: "First" }],
+      });
+      expect(commands.pop()?.endsWith("s a shop/api' '50'")).toBe(true);
+      stdout = "\0/apex-commit\0First\0/--raw\0\0/--numstat\0\0/end\0";
+      expect(await ask<unknown>("commit", { commit: hash })).toEqual({
+        message: "First",
+        files: [],
+        more: 0,
+      });
+      expect(commands.pop()?.endsWith(` '' '' '' '${hash}'`)).toBe(true);
+      for (const folder of ["..", "/etc", "a/../..", "a\nb"]) {
+        expect(await refused("listing", { folders: [folder] })).toBe("path_bad");
+      }
+      expect(await refused("commits", { repo: "../api" })).toBe("path_bad");
+      expect(await refused("commit", { repo: "../api", commit: hash })).toBe("path_bad");
+      for (const commit of ["HEAD", "--all", `${hash}^`]) {
+        expect(await refused("commit", { commit })).toBe("commit_gone");
+        expect(await refused("patch", { path: "a", commit })).toBe("commit_gone");
+      }
+      stdout = "\0/apex-listing\0missing\0/end\0";
+      expect(await refused("listing", { folders: [""] })).toBe("folder_gone");
+      stdout = "odd";
+      expect(await refused("listing", { folders: [""] })).toBe("no_listing");
+      stdout = "\0/apex-worktree\0gone\0/end\0";
+      expect(await refused("commit", { commit: hash })).toBe("commit_gone");
+      expect(await refused("listing", { folders: [""] }, other)).toBe("session_gone");
+      commands.splice(1);
       const reasons = { missing: "folder_gone", owner: "git_owner", slow: "git_slow", odd: "no_worktree" };
       for (const [word, reason] of Object.entries(reasons)) {
         stdout = `\0/apex-worktree\0${word}\0/end\0`;

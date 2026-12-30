@@ -2,10 +2,13 @@ import type { Changes } from "@apex-hub/core-transcript";
 import type { ChangedFile, FilePatch, Workspace } from "@apex-hub/protocol";
 import { Dialog, type I18n, type Problem, ProblemNote, problemText, WaitIcon } from "@apex-hub/web-kit";
 import { ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChangedLines } from "./changed-lines";
+import type { Reread } from "./files-tab";
 import { parseUnifiedPatch, shownPath } from "./patch-lines";
 import { FileLabel, folded, isBare, RefreshButton, RepoList, Summary } from "./repo-list";
+import { SideTabs, useSideTab } from "./side-tabs";
+import { keep, SideList, type SideSpot, SideViewer, type Viewed } from "./side-views";
 import { type Numbers, type OnRead, useTree, type WorktreePort } from "./use-tree";
 
 interface Answer {
@@ -111,16 +114,21 @@ function FileRow({
 export function ChangesPanel({
   i18n,
   port,
+  cwd,
+  place,
+  kept,
   onClose,
-}: {
-  readonly i18n: I18n;
-  readonly port: WorktreePort;
-  readonly onClose: () => void;
-}) {
+}: SideSpot & { readonly onClose: () => void }) {
   const { tree, numbersOf, onRead, problem, busy, answered, slow, load, wait } = useTree(i18n, port);
+  const [tab, setTab] = useSideTab();
+  const [viewed, setViewed] = useState<Viewed | null>(null);
+  const reread = useRef<Reread | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState(NONE_CLOSED);
   const onFold = useCallback((repo: string) => setClosed((last) => folded(last, repo)), []);
-  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    void load().then((next) => (next === null ? undefined : keep(kept, place, { tree: next })));
+  }, [load, kept, place]);
   const draw = useCallback(
     (repo: string, file: ChangedFile) =>
       tree === null ? null : (
@@ -140,27 +148,68 @@ export function ChangesPanel({
     if (!busy) {
       wait();
       void load();
+      void reread.current?.();
     }
   };
+  const closeFile = useCallback((): void => {
+    box.current
+      ?.closest(".dialog")
+      ?.querySelector<HTMLElement>("[aria-current]")
+      ?.focus({ preventScroll: true });
+    setViewed(null);
+  }, []);
+  const changed = tree?.repos.reduce((sum, { files, more }) => sum + files.length + more, 0) ?? 0;
   if (!answered && !slow) {
     return null;
   }
   return (
     <Dialog
-      title={i18n.t("chat.worktree.title")}
+      title={i18n.t("chat.side.title")}
       closeLabel={i18n.t("chat.worktree.close")}
       onClose={onClose}
       className="changes-panel"
     >
-      <div className="changes-top">
-        <p role="status">
-          {tree === null ? null : <Summary i18n={i18n} tree={tree} numbersOf={numbersOf} />}
-        </p>
+      <div className="changes-top" ref={box}>
+        <SideTabs i18n={i18n} tab={tab} changed={changed} onTab={setTab} />
         <RefreshButton i18n={i18n} busy={busy} slow={slow} onPress={refresh} />
       </div>
-      <ProblemNote problem={problem} trying={busy} />
-      {tree === null || isBare(tree) ? null : (
-        <RepoList i18n={i18n} tree={tree} closed={closed} onFold={onFold} draw={draw} />
+      {tab === "changes" ? (
+        <>
+          <p className="xp-bar" role="status">
+            {tree === null ? null : <Summary i18n={i18n} tree={tree} numbersOf={numbersOf} />}
+          </p>
+          <ProblemNote problem={problem} trying={busy} />
+          {tree === null || isBare(tree) ? null : (
+            <RepoList i18n={i18n} tree={tree} closed={closed} onFold={onFold} draw={draw} />
+          )}
+        </>
+      ) : (
+        <SideList
+          key={tab}
+          i18n={i18n}
+          port={port}
+          cwd={cwd}
+          place={place}
+          kept={kept}
+          tab={tab}
+          tree={tree}
+          viewed={viewed}
+          reread={reread}
+          onView={setViewed}
+        />
+      )}
+      {viewed === null ? null : (
+        <SideViewer
+          i18n={i18n}
+          port={port}
+          cwd={cwd}
+          tree={tree}
+          viewed={viewed}
+          asking={false}
+          place={box.current?.closest(".dialog") ?? null}
+          onView={setViewed}
+          onClose={closeFile}
+        />
       )}
     </Dialog>
   );

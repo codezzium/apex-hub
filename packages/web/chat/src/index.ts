@@ -1,4 +1,3 @@
-export type { KeptChanges } from "./changes-dock";
 export * from "./chat-view";
 export * from "./drafts";
 export type { FileActions } from "./file-links";
@@ -14,8 +13,9 @@ export * from "./options";
 export type { FarPrompts } from "./pinned-prompt";
 export type { RewindPort } from "./rewind-dialog";
 export * from "./rows";
+export type { AskSession } from "./side-port";
+export type { KeptChanges } from "./side-views";
 export * from "./slash-menu";
 export * from "./strings";
 export type { TaskOutputPort } from "./task-output";
 export type { ChatLimits } from "./use-cards";
-export type { WorktreePort } from "./use-tree";

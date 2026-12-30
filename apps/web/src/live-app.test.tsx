@@ -976,10 +976,10 @@ describe("live app", () => {
         title: "MCP sunucuları",
       },
       {
-        open: () => choose(app, menuOfSession(app), "Değişen dosyalar"),
+        open: () => choose(app, menuOfSession(app), "Dosyalar ve git"),
         op: "sessions.worktree",
         answer: { folder: "shop", repos: [], more: 0 },
-        title: "Değişiklikler",
+        title: "Dosyalar ve git",
       },
       {
         open: () => choose(app, menuOfMessage(app, 0), TAKE_BACK),
@@ -1122,7 +1122,7 @@ describe("live app", () => {
       ]);
       await app.click(menuOfSession(app));
       expect(document.body.querySelector('[role="menu"]')?.textContent).toContain("MCP sunucuları");
-      expect(document.body.querySelector('[role="menu"]')?.textContent).not.toContain("Değişen dosyalar");
+      expect(document.body.querySelector('[role="menu"]')?.textContent).not.toContain("Dosyalar ve git");
       await app.click(menuOfSession(app));
       expect(askedFor(app, "sessions.worktree")).toEqual([]);
       await app.click(button());

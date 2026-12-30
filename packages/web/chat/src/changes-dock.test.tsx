@@ -3,13 +3,17 @@ import type { ChangedFile, FilePatch, Repo, SessionItem, Workspace } from "@apex
 import { createI18n, LOCALES } from "@apex-hub/web-kit";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { ChangesDock, type KeptChanges } from "./changes-dock";
+import { ChangesDock } from "./changes-dock";
 import { CHANGES_PANEL_STRINGS } from "./changes-panel-strings";
 import { type CodePaint, paintCode } from "./code-colors";
 import type { PaintCode } from "./code-painter";
+import { EXPLORER_STRINGS } from "./explorer-strings";
 import { loadIcons } from "./file-icons";
+import type { SidePort } from "./side-port";
+import { sidePortOf } from "./side-testing";
+import type { KeptChanges } from "./side-views";
 import { CHAT_STRINGS } from "./strings";
-import type { AskedChange, WorktreePort } from "./use-tree";
+import type { AskedChange } from "./use-tree";
 
 await loadIcons();
 
@@ -25,7 +29,7 @@ afterEach(() => {
 const i18n = createI18n("tr");
 for (const l of LOCALES) {
   i18n.add("chat", l, CHAT_STRINGS[l]);
-  i18n.add("chat", l, CHANGES_PANEL_STRINGS[l]);
+  i18n.add("chat", l, { ...CHANGES_PANEL_STRINGS[l], ...EXPLORER_STRINGS[l] });
 }
 
 const file = (path: string, added = 1): ChangedFile => ({
@@ -89,7 +93,7 @@ function desk(paint: PaintCode = async () => null): Desk {
     return wait.promise;
   };
   const kept = new Map<string, KeptChanges>();
-  const ports = new Map<string, WorktreePort>();
+  const ports = new Map<string, SidePort>();
   const host = document.createElement("div");
   document.body.innerHTML =
     '<main class="workspace-main"><div class="chat"><textarea></textarea></div></main><button class="topbar-changes"></button>';
@@ -102,13 +106,15 @@ function desk(paint: PaintCode = async () => null): Desk {
     asked,
     closed: 0,
     draw(items, sessionId = "a", asking = false, place = sessionId) {
-      const port = ports.get(sessionId) ?? {
-        list: () => next(lists),
-        patch: (what: AskedChange) => {
-          asked.push(what);
-          return next(patches);
-        },
-      };
+      const port =
+        ports.get(sessionId) ??
+        sidePortOf({
+          list: () => next(lists),
+          patch: (what: AskedChange) => {
+            asked.push(what);
+            return next(patches);
+          },
+        });
       ports.set(sessionId, port);
       act(() =>
         root?.render(
@@ -117,6 +123,7 @@ function desk(paint: PaintCode = async () => null): Desk {
             i18n={i18n}
             port={port}
             sessionId={sessionId}
+            cwd="/srv/shop"
             place={place}
             kept={kept}
             items={items}
@@ -140,7 +147,7 @@ const pass = (ms: number): Promise<void> =>
   });
 const settle = <T,>(wait: PromiseWithResolvers<T> | undefined, value: T | Error): Promise<void> =>
   act(async () => (value instanceof Error ? wait?.reject(value) : wait?.resolve(value)));
-const head = (): string => document.querySelector(".changes-head")?.textContent ?? "";
+const head = (): string => document.querySelector(".changes-dock > .xp-bar")?.textContent ?? "";
 const names = (): (string | null)[] =>
   [...document.querySelectorAll(".changes-file b")].map((name) => name.textContent);
 const view = (): Element | null => document.querySelector(".workspace-main > .diff-view");
@@ -173,10 +180,10 @@ describe("the changes beside the chat", () => {
   test("is there before its answer, and leaves the focus where it was", async () => {
     const { draw, lists } = desk();
     draw([item(1, "user")]);
-    expect([head(), names()]).toEqual(["Değişiklikler", []]);
+    expect([head(), names()]).toEqual(["", []]);
     expect(document.querySelector(".changes-dock")?.getAttribute("aria-busy")).toBe("true");
     await settle(lists[0], tree([file("src/a.ts", 4), file("b.ts")]));
-    expect([head(), names()]).toEqual(["Değişikliklermain2 dosya+5", ["a.ts", "b.ts"]]);
+    expect([head(), names()]).toEqual(["main2 dosya+5", ["a.ts", "b.ts"]]);
     expect(document.querySelector(".changes-dock")?.getAttribute("aria-busy")).toBeNull();
     expect(document.activeElement?.tagName).toBe("TEXTAREA");
     await pass(60_000);
@@ -397,12 +404,9 @@ describe("the changes beside the chat", () => {
     draw([], "a");
     await settle(lists[0], tree([file("a.ts")]));
     draw([], "b");
-    expect([head(), names()]).toEqual(["Değişiklikler", []]);
+    expect([head(), names()]).toEqual(["", []]);
     await settle(lists[1], NO_GIT);
-    expect([head(), said()]).toEqual([
-      "Değişiklikler",
-      "Bu klasörde ve hemen altındaki klasörlerde git deposu yok.",
-    ]);
+    expect([head(), said()]).toEqual(["", "Bu klasörde ve hemen altındaki klasörlerde git deposu yok."]);
     draw([], "a");
     expect(names()).toEqual(["a.ts"]);
     await settle(lists[2], tree([file("a2.ts")]));

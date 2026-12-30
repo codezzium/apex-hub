@@ -327,7 +327,7 @@ export const CHAT_TR = {
   "chat.session.archive": "Arşivle",
   "chat.session.unread": "Okunmadı say",
   "chat.session.fork": "Kopyasını aç",
-  "chat.session.changes": "Değişen dosyalar",
+  "chat.session.changes": "Dosyalar ve git",
   "chat.session.terminal": "Terminal",
   "chat.session.terminal.key": "Terminal (Ctrl+`)",
   "chat.session.servers": "MCP sunucuları",

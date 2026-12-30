@@ -1,3 +1,4 @@
+import { FOLDERS_AT_ONCE } from "@apex-hub/protocol/explorer";
 import type { ModuleContext } from "@apex-hub/server-kernel";
 import { z } from "zod";
 import type { Asks, Place } from "./asks";
@@ -7,6 +8,8 @@ const Ref = z.strictObject({ sessionId: Id });
 const AtServer = Ref.extend({ server: z.string().min(1).max(200) });
 const AtMessage = Ref.extend({ messageId: Id });
 const Path = z.string().min(1).max(4096);
+const RepoName = z.string().max(4096).default("");
+const Hash = z.string().max(64);
 
 export function registerAsks(
   ops: ModuleContext<unknown>["ops"],
@@ -85,11 +88,30 @@ export function registerAsks(
   ops.register("patch", {
     realm: "user",
     input: Ref.extend({
-      repo: z.string().max(4096).default(""),
+      repo: RepoName,
+      commit: Hash.nullable().default(null),
       path: Path,
       from: Path.nullable().default(null),
       whole: z.boolean().default(false),
     }),
     handler: ({ sessionId, ...asked }, { principal }) => asks.patch(placeOf(principal.id, sessionId), asked),
+  });
+  ops.register("listing", {
+    realm: "user",
+    input: Ref.extend({ folders: z.array(z.string().max(4096)).min(1).max(FOLDERS_AT_ONCE) }),
+    handler: ({ sessionId, folders }, { principal }) =>
+      asks.listing(placeOf(principal.id, sessionId), folders),
+  });
+  ops.register("commits", {
+    realm: "user",
+    input: Ref.extend({ repo: RepoName, skip: z.number().int().min(0).max(1_000_000).default(0) }),
+    handler: ({ sessionId, repo, skip }, { principal }) =>
+      asks.commits(placeOf(principal.id, sessionId), repo, skip),
+  });
+  ops.register("commit", {
+    realm: "user",
+    input: Ref.extend({ repo: RepoName, commit: Hash }),
+    handler: ({ sessionId, repo, commit }, { principal }) =>
+      asks.commit(placeOf(principal.id, sessionId), repo, commit),
   });
 }

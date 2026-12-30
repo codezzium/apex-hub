@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sidePort } from "@apex-hub/web-chat/panels";
 import type { RequestOptions } from "@apex-hub/web-sync";
 import { claudeAsks } from "./claude-asks";
 
@@ -21,6 +22,9 @@ describe("what the page asks about a running Claude", () => {
       rewind: REWIND,
       worktree: TREE,
       patch: { path: "a", patch: "", cut: false, binary: false },
+      listing: { folders: [{ folder: "", state: "ok", entries: [], more: 0 }] },
+      commits: { branch: "main", ahead: null, behind: null, commits: [], more: false },
+      commit: { message: "First", files: [], more: 0 },
       promptAbove: { prompt: { seq: 1, text: "a" } },
       "files.look": { ...FILE, kind: "empty", text: "", cut: false },
       "files.offer": FILE,
@@ -37,13 +41,18 @@ describe("what the page asks about a running Claude", () => {
     );
     const servers = asks.mcp("s");
     const files = asks.rewind("s", "m");
-    const tree = asks.worktree("s");
+    const tree = sidePort(asks.beside("s"));
     await asks.files("s", "");
     await asks.output("s", "t");
     await servers.list();
     await files.preview();
     await tree.list();
     await tree.patch({ repo: "api", path: "a", from: null, whole: true });
+    expect((await tree.listing([""])).map(({ folder }) => folder)).toEqual([""]);
+    expect((await tree.commits("api", 0)).branch).toBe("main");
+    expect((await tree.commit("api", "a")).message).toBe("First");
+    await tree.look("~/shop/a");
+    await tree.offer("~/shop/a");
     expect(await asks.promptAbove("s", 9)).toEqual({ seq: 1, text: "a" });
     await asks.look("s", "a");
     await asks.offer("s", "a");
@@ -55,6 +64,11 @@ describe("what the page asks about a running Claude", () => {
       "rewindPreview",
       "worktree",
       "patch",
+      "listing",
+      "commits",
+      "commit",
+      "files.look",
+      "files.offer",
       "promptAbove",
       "files.look",
       "files.offer",

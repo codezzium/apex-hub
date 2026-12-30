@@ -110,6 +110,8 @@ const en: Words = {
     "Copy the whole address of the page that did not open; it starts with http://localhost.",
   ],
   no_worktree: ["Git on {machine} gave no answer for this folder.", "Run git status there to see why."],
+  no_listing: ["{machine} did not send the list of files.", "Try again."],
+  commit_gone: ["This commit is not in the repository any more.", "Refresh the history."],
   git_owner: [
     "Git does not open this folder, because on {machine} it belongs to another user.",
     "Run git status in {folder} as {user}. Git then shows the command that allows it.",
@@ -1005,6 +1007,8 @@ const tr: Words = {
     "{machine} makinesindeki git bu klasör için cevap vermedi.",
     "Nedenini görmek için orada git status çalıştır.",
   ],
+  no_listing: ["{machine} dosya listesini göndermedi.", "Tekrar dene."],
+  commit_gone: ["Bu kayıt artık depoda yok.", "Geçmişi yenile."],
   git_owner: [
     "Git bu klasörü açmıyor, çünkü klasör {machine} makinesinde başka bir kullanıcının.",
     "{folder} klasöründe {user} olarak git status çalıştır. Git, izin veren komutu gösterir.",

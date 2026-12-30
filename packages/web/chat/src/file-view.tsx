@@ -34,23 +34,23 @@ interface Wanted extends FileRef {
   readonly from?: number;
 }
 
-interface Opened {
+export interface Opened {
   readonly view: MachineFileView;
   readonly line: number | null;
   readonly from: number;
 }
 
-const isDrawing = ({ name, kind, cut }: MachineFileView): boolean =>
+export const isDrawing = ({ name, kind, cut }: MachineFileView): boolean =>
   kind === "text" && !cut && DRAWING.test(name);
 
-const hasTwoWays = (view: MachineFileView): boolean =>
+export const hasTwoWays = (view: MachineFileView): boolean =>
   view.kind === "text" && (MARKDOWN.test(view.name) || isDrawing(view));
 
-type Way = "read" | "source";
+export type Way = "read" | "source";
 
 const WRAPPED_LINES = 9999;
 
-const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/")) || "/";
+export const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/")) || "/";
 
 function Lines({ text, line }: { readonly text: string; readonly line: number | null }) {
   const box = useRef<HTMLPreElement>(null);
@@ -105,7 +105,7 @@ function Picture({ i18n, name, src }: { readonly i18n: I18n; readonly name: stri
   );
 }
 
-function Content({
+export function Content({
   i18n,
   opened: { view, line, from },
   way,
@@ -132,7 +132,11 @@ function Content({
   useFileClicks(box, follow);
   useEffect(() => {
     const now = document.activeElement;
-    if (now !== null && now !== document.body && now.closest(".file-view") === null) {
+    if (
+      now !== null &&
+      now !== document.body &&
+      now.closest(".file-view, .diff-view, .changes-side") === null
+    ) {
       return;
     }
     const player = box.current?.querySelector<HTMLElement>("[data-first-focus]");

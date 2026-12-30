@@ -1,5 +1,6 @@
 import { CHANGES_PANEL_STRINGS } from "./changes-panel-strings";
 import { CONTEXT_STRINGS } from "./context-strings";
+import { EXPLORER_STRINGS } from "./explorer-strings";
 import { FILE_VIEW_STRINGS } from "./file-view-strings";
 import { MCP_STRINGS } from "./mcp-strings";
 import { OUTSIDE_STRINGS } from "./outside-strings";
@@ -19,6 +20,7 @@ export { PictureView } from "./picture-view";
 export { PinnedPrompt } from "./pinned-prompt";
 export { PreviewLinks } from "./previews";
 export { RewindDialog } from "./rewind-dialog";
+export { sidePort } from "./side-port";
 export { TaskOutputView } from "./task-output";
 
 export const PANEL_STRINGS = {
@@ -27,6 +29,7 @@ export const PANEL_STRINGS = {
     ...MCP_STRINGS.en,
     ...REWIND_STRINGS.en,
     ...CHANGES_PANEL_STRINGS.en,
+    ...EXPLORER_STRINGS.en,
     ...FILE_VIEW_STRINGS.en,
     ...OUTSIDE_STRINGS.en,
     ...PREVIEWS_STRINGS.en,
@@ -36,6 +39,7 @@ export const PANEL_STRINGS = {
     ...MCP_STRINGS.tr,
     ...REWIND_STRINGS.tr,
     ...CHANGES_PANEL_STRINGS.tr,
+    ...EXPLORER_STRINGS.tr,
     ...FILE_VIEW_STRINGS.tr,
     ...OUTSIDE_STRINGS.tr,
     ...PREVIEWS_STRINGS.tr,

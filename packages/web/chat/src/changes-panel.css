@@ -4,13 +4,15 @@
   flex-direction: column;
   align-self: start;
   width: min(60rem, 100%);
-  max-height: calc(100dvh - 2rem - var(--changes-start));
+  height: calc(100dvh - 2rem - var(--changes-start));
+  max-height: none;
   margin-top: var(--changes-start);
   overflow: hidden;
 }
 
 .changes-panel > .dialog-body {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 0.5rem;
   min-height: 0;
@@ -324,6 +326,7 @@
 }
 
 .changes-panel .changes-files {
+  flex: 1;
   margin-inline: -0.5rem;
 }
 
@@ -403,9 +406,9 @@
 
   .dialog.changes-panel {
     --changes-start: 0px;
-    max-height: 100dvh;
+    height: 100dvh;
     padding: 1rem;
-    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+    border-radius: 0;
   }
 }
 

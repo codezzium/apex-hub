@@ -126,6 +126,87 @@ const wholeTotal = (): string => {
   return `@@ -1,240 +1,244 @@\n${rows(1, 97)}\n${change.join("\n")}\n${rows(105, 180)}\n-  return cents(sum, 2);\n+  return cents(sum, 0);\n${rows(182, 240)}\n`;
 };
 
+const LISTS: Readonly<Record<string, readonly string[]>> = {
+  "": [
+    "d:docs",
+    "d:node_modules",
+    "d:public",
+    "d:src",
+    "d:tests",
+    "f:.gitignore",
+    "f:README.md",
+    "f:package.json",
+  ],
+  docs: ["f:çizim.png", "f:fiyatlar.xlsx", "f:ödeme planı.md"],
+  node_modules: ["d:left-pad", "d:react"],
+  public: ["f:logo.png"],
+  src: ["d:cart", "d:components", "d:pages", "f:app.tsx", "f:index.ts"],
+  "src/cart": ["f:discount.ts", "f:index.ts", "f:total.ts"],
+  "src/components": Array.from({ length: 40 }, (_, at) => `f:button-${at + 1}.tsx`),
+  "src/pages": [],
+  tests: ["f:cart.test.ts"],
+};
+const SEVERAL = ["d:api", "d:infra", "d:landing-page", "d:mobile-app", "d:shop"];
+
+export function listingAnswer([folder = "", ...below]: readonly string[]): string {
+  const names = (path: string): readonly string[] | undefined =>
+    REPOS[folder] === undefined
+      ? LISTS[path]
+      : path === ""
+        ? SEVERAL
+        : LISTS[path.split("/").slice(1).join("/")];
+  const one = (path: string): readonly string[] => {
+    const found = names(path);
+    const ignored =
+      found?.filter((entry) => path.endsWith("node_modules") || entry === "d:node_modules") ?? [];
+    return found === undefined
+      ? ["/in", path, "gone", "/more", "0"]
+      : ["/in", path, "ok", ...found, "/more", "0", ...ignored.map((entry) => `./${entry.slice(2)}`)];
+  };
+  return ["", "/apex-listing", "ok", ...below.flatMap(one), "/end", ""].join("\0");
+}
+
+const SUBJECTS = [
+  "Add the first discount",
+  "The cart rounds once, at the end",
+  "Merge branch 'prices'",
+  "Prices come from one place",
+  "Fix the total when the cart is empty",
+];
+const hashOf = (at: number): string => String(at + 1).padStart(40, "c0de");
+const COMMITS = 120;
+
+export function logAnswer([folder = "", skipped = "0"]: readonly string[]): string {
+  const branch = folder.endsWith("/api") ? "orders-on-postgres" : "cart-discount";
+  const from = Number(skipped);
+  const now = Math.floor(Date.now() / 1000);
+  const commits = Array.from({ length: Math.min(51, Math.max(0, COMMITS - from)) }, (_, index) => {
+    const at = from + index;
+    const refs =
+      at === 0
+        ? `HEAD -> refs/heads/${branch}`
+        : at === 2
+          ? `refs/remotes/origin/${branch}, tag: refs/tags/v1.2`
+          : "";
+    const parents = at === 2 ? `${hashOf(3)} ${hashOf(4)}` : hashOf(at + 1);
+    const subject = SUBJECTS[at % SUBJECTS.length] ?? "";
+    return `${[hashOf(at), parents, "Dev", String(now - at * 5400 - 600), refs, subject].join("\0")}\0`;
+  });
+  return `\0/apex-log\0${branch}\0${"2\t0"}\0${commits.join("")}\0/0\0/end\0`;
+}
+
+export function commitAnswer([, , , , hash = ""]: readonly string[]): string {
+  const at = Number.parseInt(hash.slice(-3).replace(/\D/g, ""), 10) - 1;
+  const raw = TRACKED.map(([path, letter]) => `:${FILE} ${FILE} ${HASH} ${HASH} ${letter}\0${path}\0`).join(
+    "",
+  );
+  const numbers = TRACKED.map(([path, , plus, minus]) => `${plus ?? "-"}\t${minus ?? "-"}\t${path}\0`).join(
+    "",
+  );
+  const message = `${SUBJECTS[at % SUBJECTS.length] ?? SUBJECTS[0]}\n\nThe reason stands here, in a second line.\n`;
+  return `\0/apex-commit\0${message}\0\0/--raw\0${raw}\0/--numstat\0${numbers}\0/end\0`;
+}
+
 export function patchAnswer([folder = "", path = "", , context = ""]: readonly string[]): string {
   if (path === "src/cart/total.ts" && context !== "" && folder.endsWith("/shop")) {
     return `/apex-patch\0${wholeTotal()}\0\u0030\0/end\0`;

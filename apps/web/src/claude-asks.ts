@@ -1,6 +1,5 @@
 import {
   FileMatchesSchema,
-  FilePatchSchema,
   type MachineFile,
   MachineFileSchema,
   type MachineFileView,
@@ -11,15 +10,14 @@ import {
   PromptAboveSchema,
   RewindSchema,
   TaskOutputSchema,
-  WorkspaceSchema,
 } from "@apex-hub/protocol";
-import type { McpPort, MentionPort, RewindPort, TaskOutputPort, WorktreePort } from "@apex-hub/web-chat";
+import type { AskSession, McpPort, MentionPort, RewindPort, TaskOutputPort } from "@apex-hub/web-chat";
 import type { SyncClient } from "@apex-hub/web-sync";
 
 export interface ClaudeAsks extends MentionPort, TaskOutputPort {
   mcp(sessionId: string): McpPort;
   rewind(sessionId: string, messageId: string): RewindPort;
-  worktree(sessionId: string): WorktreePort;
+  beside(sessionId: string): AskSession;
   look(sessionId: string, path: string, beside?: string): Promise<MachineFileView>;
   offer(sessionId: string, path: string, beside?: string): Promise<MachineFile>;
   promptAbove(sessionId: string, before: number): Promise<PromptAbove>;
@@ -52,10 +50,7 @@ export function claudeAsks(sync: Pick<SyncClient, "request">, newId: () => strin
       preview: async () => RewindSchema.parse(await ask("rewindPreview", { sessionId, messageId })),
       rewind: async (mark) => RewindSchema.parse(await act("rewind", { sessionId, messageId, mark })),
     }),
-    worktree: (sessionId) => ({
-      list: async () => WorkspaceSchema.parse(await ask("worktree", { sessionId })),
-      patch: async (asked) => FilePatchSchema.parse(await ask("patch", { sessionId, ...asked })),
-    }),
+    beside: (sessionId) => (op, args) => sync.request(op, { sessionId, ...args }, { resend: true }),
     promptAbove: async (sessionId, before) =>
       PromptAboveSchema.parse(await ask("promptAbove", { sessionId, before })).prompt,
     preview: (op, args, change) =>

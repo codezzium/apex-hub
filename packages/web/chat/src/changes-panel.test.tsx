@@ -6,6 +6,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ChangesPanel } from "./changes-panel";
 import { CHANGES_PANEL_STRINGS } from "./changes-panel-strings";
+import { EXPLORER_STRINGS } from "./explorer-strings";
+import { sidePortOf } from "./side-testing";
 import { CHAT_STRINGS } from "./strings";
 import type { WorktreePort } from "./use-tree";
 
@@ -21,7 +23,7 @@ const i18nIn = (locale: Locale) => {
   const value = createI18n(locale);
   for (const l of LOCALES) {
     value.add("chat", l, CHAT_STRINGS[l]);
-    value.add("chat", l, CHANGES_PANEL_STRINGS[l]);
+    value.add("chat", l, { ...CHANGES_PANEL_STRINGS[l], ...EXPLORER_STRINGS[l] });
   }
   return value;
 };
@@ -101,11 +103,23 @@ function desk(): Desk {
   return { port, lists, patches };
 }
 
-function mount(port: WorktreePort, locale: Locale = "tr", onClose: () => void = () => undefined): void {
+function mount(parts: WorktreePort, locale: Locale = "tr", onClose: () => void = () => undefined): void {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root?.render(<ChangesPanel i18n={i18nIn(locale)} port={port} onClose={onClose} />));
+  const port = sidePortOf(parts);
+  act(() =>
+    root?.render(
+      <ChangesPanel
+        i18n={i18nIn(locale)}
+        port={port}
+        cwd="/srv/shop"
+        place="shop"
+        kept={new Map()}
+        onClose={onClose}
+      />,
+    ),
+  );
 }
 
 async function shown(files: ChangedFile[], some: Partial<Repo> = {}, locale: Locale = "tr"): Promise<Desk> {
@@ -118,7 +132,7 @@ async function shown(files: ChangedFile[], some: Partial<Repo> = {}, locale: Loc
 const dialog = (): HTMLElement | null => document.body.querySelector<HTMLElement>("[role=dialog]");
 const status = (): string => dialog()?.querySelector("[role=status]")?.textContent ?? "";
 const refresh = (): HTMLButtonElement | null | undefined =>
-  dialog()?.querySelector<HTMLButtonElement>(".changes-top button");
+  dialog()?.querySelector<HTMLButtonElement>(".changes-top button:not([role=tab])");
 const folds = (): HTMLDetailsElement[] => [
   ...document.body.querySelectorAll<HTMLDetailsElement>(".changes-files details"),
 ];
@@ -155,7 +169,7 @@ describe("the panel of changes", () => {
       file("b/yeni.ts", { state: "added", added: 100, removed: 0 }),
       file("b/eski.ts", { state: "deleted", added: 0, removed: 8 }),
     ]);
-    expect(dialog()?.querySelector("h2")?.textContent).toBe("Değişiklikler");
+    expect(dialog()?.querySelector("h2")?.textContent).toBe("Dosyalar ve git");
     expect(status()).toBe("main6 dosya+117−11");
     expect(
       folds().map((fold) => [

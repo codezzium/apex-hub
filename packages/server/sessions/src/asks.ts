@@ -1,9 +1,17 @@
 import { basename } from "node:path/posix";
 import {
+  COMMIT_PATCH_SCRIPT,
+  COMMIT_SCRIPT,
+  commitHash,
   ENTRIES_SCRIPT,
+  LISTING_SCRIPT,
+  LOG_SCRIPT,
   matchingEntries,
   PATCH_SCRIPT,
+  parseCommit,
   parseEntries,
+  parseListings,
+  parseLog,
   parsePatch,
   parseRepos,
   parseWorktree,
@@ -26,6 +34,7 @@ import {
   type TaskOutput,
   type Workspace,
 } from "@apex-hub/protocol";
+import type { CommitLog, CommitView, Listing } from "@apex-hub/protocol/explorer";
 import { type Fleet, type Grant, machineRefusal, ranOut } from "@apex-hub/server-fleet";
 import type { Projections } from "@apex-hub/server-projections";
 import {
@@ -49,6 +58,7 @@ export interface Place {
 
 export interface AskedPatch {
   readonly repo: string;
+  readonly commit: string | null;
   readonly path: string;
   readonly from: string | null;
   readonly whole: boolean;
@@ -67,6 +77,9 @@ export interface Asks {
   rewind(place: Place, messageId: string, mark: string): Promise<Rewind>;
   worktree(place: Place): Promise<Workspace>;
   patch(place: Place, asked: AskedPatch): Promise<FilePatch>;
+  listing(place: Place, folders: readonly string[]): Promise<{ readonly folders: readonly Listing[] }>;
+  commits(place: Place, repo: string, skip: number): Promise<CommitLog>;
+  commit(place: Place, repo: string, commit: string): Promise<CommitView>;
 }
 
 export interface AsksDeps {
@@ -91,6 +104,20 @@ const NOT_KEEPING = /rewind\w* is not enabled/i;
 
 const inRepo = (place: Place, repo: string): Place =>
   repo === "" ? place : { ...place, cwd: `${place.cwd.replace(/\/+$/, "")}/${repo}` };
+const repoAt = (place: Place, repo: string): Place => {
+  if (repo !== "" && !repoName(repo)) {
+    throw refuse("path_bad");
+  }
+  return inRepo(place, repo);
+};
+const knownHash = (hash: string): string => {
+  if (!commitHash(hash)) {
+    throw refuse("commit_gone");
+  }
+  return hash;
+};
+const folderGone = ({ cwd: folder, grant }: Place): HubError =>
+  refuse("folder_gone", { folder, machine: grant.machineName, user: grant.osUser });
 const saidNo = (error: unknown): error is HubError =>
   error instanceof HubError && error.detail?.problem === "claude_said_no";
 const countIn = (body: object, name: string): number => {
@@ -159,18 +186,35 @@ export function createAsks({ runs, fleet, projections }: AsksDeps): Asks {
     const tooSlow = refuse("git_slow", { machine: place.grant.machineName });
     return onMachine(place, script, [place.cwd, ...args], ms, tooSlow);
   };
-  const noChanges = ({ cwd: folder, grant }: Place, stdout: string): HubError => {
-    const { machineName: machine, osUser: user } = grant;
+  const noChanges = (place: Place, stdout: string): HubError => {
+    const { cwd: folder } = place;
+    const { machineName: machine, osUser: user } = place.grant;
     switch (worktreeRefusal(stdout)) {
       case "missing":
-        return refuse("folder_gone", { folder, machine, user });
+        return folderGone(place);
       case "owner":
         return refuse("git_owner", { folder, machine, user });
       case "slow":
         return refuse("git_slow", { machine });
+      case "gone":
+        return refuse("commit_gone");
       default:
         return refuse("no_worktree", { machine });
     }
+  };
+  const fromGit = async <Answer>(
+    place: Place,
+    script: string,
+    args: readonly string[],
+    ms: number,
+    parse: (stdout: string) => Answer | null,
+  ): Promise<Answer> => {
+    const stdout = await withGit(place, script, args, ms);
+    const answer = parse(stdout);
+    if (answer === null) {
+      throw noChanges(place, stdout);
+    }
+    return answer;
   };
   const entries = async (place: Place, query: string): Promise<string[]> => {
     const parts = splitQuery(query);
@@ -343,19 +387,41 @@ export function createAsks({ runs, fleet, projections }: AsksDeps): Asks {
         },
       });
     },
-    async patch(place, { repo, path, from, whole }) {
-      if ((repo !== "" && !repoName(repo)) || !worktreePath(path) || (from !== null && !worktreePath(from))) {
+    async listing(place, folders) {
+      if (folders.some((folder) => folder !== "" && !worktreePath(folder))) {
         throw refuse("path_bad");
       }
-      const there = inRepo(place, repo);
-      const read = async (context: string): Promise<FilePatch> => {
-        const stdout = await withGit(there, PATCH_SCRIPT, [path, from ?? "", context], PATCH_WAIT_MS);
-        const patch = parsePatch(stdout, path);
-        if (patch === null) {
-          throw noChanges(there, stdout);
-        }
-        return patch;
-      };
+      const stdout = await onMachine(place, LISTING_SCRIPT, [place.cwd, ...folders]);
+      const found = parseListings(stdout);
+      if (found === "missing") {
+        throw folderGone(place);
+      }
+      if (found === null) {
+        throw refuse("no_listing", { machine: place.grant.machineName });
+      }
+      return { folders: found };
+    },
+    async commits(place, repo, skip) {
+      return fromGit(repoAt(place, repo), LOG_SCRIPT, [String(skip)], SCRIPT_WAIT_MS, parseLog);
+    },
+    async commit(place, repo, commit) {
+      const asked = ["", "", "", knownHash(commit)];
+      return fromGit(repoAt(place, repo), COMMIT_SCRIPT, asked, PATCH_WAIT_MS, parseCommit);
+    },
+    async patch(place, { repo, commit, path, from, whole }) {
+      if (!worktreePath(path) || (from !== null && !worktreePath(from))) {
+        throw refuse("path_bad");
+      }
+      const there = repoAt(place, repo);
+      const hash = commit === null ? null : knownHash(commit);
+      const read = (context: string): Promise<FilePatch> =>
+        fromGit(
+          there,
+          hash === null ? PATCH_SCRIPT : COMMIT_PATCH_SCRIPT,
+          [path, from ?? "", context, ...(hash === null ? [] : [hash])],
+          PATCH_WAIT_MS,
+          (stdout) => parsePatch(stdout, path),
+        );
       const patch = await read(whole ? WHOLE_FILE : "");
       return whole && patch.cut ? read("") : patch;
     },

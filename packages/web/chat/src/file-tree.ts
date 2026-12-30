@@ -23,12 +23,12 @@ interface Folder {
 }
 
 const byName = new Intl.Collator("en", { numeric: true });
-const LOUDEST: readonly ChangeState[] = ["conflict", "modified", "untracked"];
+export const LOUDEST: readonly ChangeState[] = ["conflict", "modified", "untracked"];
 
 const emptyFolder = (): Folder => ({ folders: new Map(), files: [] });
 const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
-function tone(state: ChangeState): ChangeState {
+export function tone(state: ChangeState): ChangeState {
   return state === "conflict" ? state : state === "added" || state === "untracked" ? "untracked" : "modified";
 }
 

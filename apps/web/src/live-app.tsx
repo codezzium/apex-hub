@@ -690,7 +690,7 @@ export function LiveApp({
   const [trees] = useState(() => new Map<string, KeptChanges>());
   const [places] = useState<ChatPlaces>(() => new Map());
   const worktree = useMemo(
-    () => (currentId === null || asks === undefined ? null : asks.worktree(currentId)),
+    () => (currentId === null || asks === undefined ? null : asks.beside(currentId)),
     [asks, currentId],
   );
   const woke = useRef(false);
@@ -1246,8 +1246,9 @@ export function LiveApp({
           <chatPanels.page.ChangesDock
             key={`${session.grantId}\u0000${session.cwd}`}
             i18n={i18n}
-            port={worktree}
+            port={chatPanels.page.sidePort(worktree)}
             sessionId={session.id}
+            cwd={session.cwd}
             place={`${session.grantId}\u0000${session.cwd}`}
             kept={trees}
             items={feed?.loaded === true ? feed.items : null}
@@ -1504,7 +1505,16 @@ export function LiveApp({
         "servers" ? (
         <chatPanels.page.McpDialog i18n={i18n} port={panel.port} onClose={closePanel} />
       ) : panel.kind === "changes" ? (
-        <chatPanels.page.ChangesPanel i18n={i18n} port={panel.port} onClose={closePanel} />
+        session === null ? null : (
+          <chatPanels.page.ChangesPanel
+            i18n={i18n}
+            port={chatPanels.page.sidePort(panel.port)}
+            cwd={session.cwd}
+            place={`${session.grantId}\u0000${session.cwd}`}
+            kept={trees}
+            onClose={closePanel}
+          />
+        )
       ) : panel.kind === "file" ? (
         <chatPanels.page.FileView i18n={i18n} port={panel.port} file={panel.file} onClose={closePanel} />
       ) : (

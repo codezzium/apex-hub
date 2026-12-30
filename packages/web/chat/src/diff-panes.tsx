@@ -12,7 +12,7 @@ import {
 } from "react";
 import type { CodePaint } from "./code-colors";
 import type { DiffColors } from "./code-painter";
-import type { ChangedLine, DiffBlock, SameLine, Span } from "./diff-blocks";
+import type { ChangedLine, Diff, DiffBlock, SameLine, Span } from "./diff-blocks";
 
 type Sign = "-" | "+";
 type Tone = Sign | " ";
@@ -93,6 +93,27 @@ export function guidesOf(lines: readonly string[], indent: number): readonly num
     above = level ?? above;
     return level ?? Math.min(above, below[at] ?? 0);
   });
+}
+
+export interface Measures {
+  readonly indent: number;
+  readonly longest: number;
+  readonly old: readonly number[];
+  readonly now: readonly number[];
+}
+
+export function measureOf(diff: Pick<Diff, "old" | "now"> | null): Measures {
+  const { old = [], now = [] } = diff ?? {};
+  const indent = indentOf(now.length > 0 ? now : old);
+  const longest = [...old, ...now].reduce((most, line) => Math.max(most, widthOf(line, indent)), 0);
+  return { indent, longest, old: guidesOf(old, indent), now: guidesOf(now, indent) };
+}
+
+export function measureStyle(
+  { indent, longest }: Measures,
+  diff: Pick<Diff, "digits"> | null,
+): CSSProperties & Record<`--dv-${"indent" | "longest" | "digits"}`, number> {
+  return { "--dv-indent": indent, "--dv-longest": longest, "--dv-digits": diff?.digits ?? 1 };
 }
 
 export function panesOf(

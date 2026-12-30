@@ -881,7 +881,8 @@ const linesOfChanged = `document.querySelectorAll('.changes-files details')[4].q
 const pressChanged = (at: number) => `document.querySelectorAll('.changes-file')[${at}].click()`;
 const viewed = (name: string) =>
   `document.querySelector('.diff-view h2 > b')?.textContent === '${name}' && document.querySelectorAll('.diff-view .dv-line').length > 0`;
-const besideChat = `document.querySelector('.topbar-changes').click()`;
+const firstTab = `localStorage.removeItem('apex.side.v1')`;
+const besideChat = `${firstTab}; document.querySelector('.topbar-changes').click()`;
 const asideGone = `document.querySelector('.changes-side') === null`;
 const closeAside = `if (!(${asideGone})) ${besideChat}`;
 const changedListed = `document.querySelectorAll('.changes-files :is(.changes-file, details)').length === 6`;
@@ -1068,6 +1069,89 @@ const terminalScenarios = (phone: boolean): readonly Scenario[] =>
           after: [closeTerminals],
         },
       ];
+const sideTab = (name: string) => `document.querySelector('[data-side="${name}"]').click()`;
+const sideLine = (name: string) =>
+  `[...document.querySelectorAll('.changes-files .changes-line')].find((line) => (line.querySelector('.changes-name, b')?.textContent ?? '') === '${name}')`;
+const treeListed = `${sideLine("README.md")} !== undefined`;
+const historyListed = `document.querySelectorAll('.git-commit').length >= 50`;
+const sideScene = (phone: boolean, tab: string, listed: string): readonly Step[] => [
+  ...(phone
+    ? [...askScene("say hello"), firstTab, openSessionMenu, menuEntry("Dosyalar ve git")]
+    : [rail("Dev"), row("Try the dev hub"), besideChat]),
+  filesListed,
+  sideTab(tab),
+  until(listed, `the tab ${tab}`),
+];
+const pressLine = (name: string) => `${sideLine(name)}.click()`;
+const folderOpen = (name: string, inside: string): readonly Step[] => [
+  pressLine(name),
+  until(`${sideLine(inside)} !== undefined`, `the folder ${name}`),
+];
+const markedFile = `document.querySelector('.diff-view h2 > b')?.textContent === 'total.ts' && document.querySelectorAll('.diff-view .cv-mark').length > 0`;
+const explorerScenarios = (phone: boolean): readonly Scenario[] => {
+  const files = sideScene(phone, "files", treeListed);
+  const history = sideScene(phone, "history", historyListed);
+  const cart = [...files, ...folderOpen("src", "cart"), ...folderOpen("cart", "total.ts")];
+  const after = [
+    sideTab("changes"),
+    ...(phone ? [`document.querySelector('.dialog-x')?.click()`] : [closeAside]),
+  ];
+  return [
+    {
+      name: "explorer: from the changes to the files",
+      setup: sideScene(phone, "changes", changedListed),
+      act: sideTab("files"),
+      expect: `${treeListed} && ${fits}`,
+      after,
+    },
+    {
+      name: "explorer: open a folder",
+      setup: files,
+      act: pressLine("src"),
+      expect: `${sideLine("cart")} !== undefined && ${fits}`,
+      after,
+    },
+    {
+      name: "explorer: open a changed file",
+      setup: cart,
+      act: pressLine("total.ts"),
+      expect: `${markedFile} && ${fits}`,
+      after,
+    },
+    {
+      name: "explorer: another file",
+      setup: [...cart, pressLine("total.ts"), until(markedFile, "the file")],
+      act: phone
+        ? `document.querySelector('.diff-view .changes-head button:last-of-type').click()`
+        : pressLine("index.ts"),
+      expect: phone
+        ? `document.querySelector('.diff-view') === null && ${fits}`
+        : `document.querySelector('.diff-view h2 > b')?.textContent === 'index.ts' && ${fits}`,
+      after,
+    },
+    {
+      name: "explorer: from the files to the history",
+      setup: files,
+      act: sideTab("history"),
+      expect: `${historyListed} && ${fits}`,
+      after,
+    },
+    {
+      name: "explorer: open a commit",
+      setup: history,
+      act: `document.querySelectorAll('.git-line')[1].click()`,
+      expect: `document.querySelectorAll('.git-body .changes-file').length === 5 && ${fits}`,
+      after,
+    },
+    {
+      name: "explorer: older commits",
+      setup: history,
+      act: `(() => { const log = document.querySelector('.git-log'); log.scrollTop = log.scrollHeight - log.clientHeight - 200; })()`,
+      expect: `document.querySelectorAll('.git-commit').length >= 100 && ${fits}`,
+      after,
+    },
+  ];
+};
 const asideScenarios = (phone: boolean): readonly Scenario[] =>
   phone
     ? []
@@ -1252,7 +1336,7 @@ const panelScenarios = (phone: boolean): readonly Scenario[] => [
   {
     name: "claude: open the changed files",
     setup: [...askScene("say hello"), ...(phone ? [openSessionMenu] : [])],
-    act: phone ? menuEntry("Değişen dosyalar") : besideChat,
+    act: phone ? menuEntry("Dosyalar ve git") : besideChat,
     expect: changedListed,
     after: phone ? [] : [closeAside],
   },
@@ -1260,7 +1344,7 @@ const panelScenarios = (phone: boolean): readonly Scenario[] => [
     ? [
         {
           name: "claude: open the lines of a changed file",
-          setup: [...askScene("say hello"), openSessionMenu, menuEntry("Değişen dosyalar"), filesListed],
+          setup: [...askScene("say hello"), openSessionMenu, menuEntry("Dosyalar ve git"), filesListed],
           act: openChanged,
           expect: linesOfChanged,
         },
@@ -1269,7 +1353,7 @@ const panelScenarios = (phone: boolean): readonly Scenario[] => [
           setup: [
             ...askScene("say hello"),
             openSessionMenu,
-            menuEntry("Değişen dosyalar"),
+            menuEntry("Dosyalar ve git"),
             filesListed,
             openChanged,
             until(linesOfChanged, "the lines"),
@@ -2010,7 +2094,7 @@ const phoneScenarios = (phone: boolean): readonly Scenario[] =>
           name: "the session menu while Claude works",
           setup: working("slow 200"),
           act: openSessionMenu,
-          expect: `${inMenu("Yeniden adlandır", "Arşivle", "Kopyasını aç", "Okunmadı say", "Terminal", "Değişen dosyalar", "Dışarıda yazılanları al", "MCP sunucuları", "Claude'u durdur", "Ayarlar", "Sil")} && document.querySelectorAll('.topbar-actions button').length === 1`,
+          expect: `${inMenu("Yeniden adlandır", "Arşivle", "Kopyasını aç", "Okunmadı say", "Terminal", "Dosyalar ve git", "Dışarıda yazılanları al", "MCP sunucuları", "Claude'u durdur", "Ayarlar", "Sil")} && document.querySelectorAll('.topbar-actions button').length === 1`,
           after: [openSessionMenu, ...stopAgain],
         },
         {
@@ -2148,6 +2232,7 @@ const everyWidth = (phone: boolean): readonly Scenario[] =>
     pastScenarios,
     panelScenarios,
     asideScenarios,
+    explorerScenarios,
     tabScenarios,
     terminalScenarios,
     webScenarios,

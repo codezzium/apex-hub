@@ -73,7 +73,7 @@ export function FileLabel({
   );
 }
 
-function Branch({ name }: { readonly name: string | null }) {
+export function Branch({ name }: { readonly name: string | null }) {
   return name === null ? null : (
     <span className="changes-branch">
       <GitBranch className="icon-xs" aria-hidden />
@@ -154,7 +154,7 @@ interface Folds {
   readonly onFold: (key: string) => void;
 }
 
-function Files({
+export function ChangedTree({
   files,
   repo,
   part,
@@ -242,7 +242,7 @@ function RepoFiles({
               </h4>
             ) : null}
             {open ? (
-              <Files
+              <ChangedTree
                 files={those}
                 repo={name}
                 part={part}

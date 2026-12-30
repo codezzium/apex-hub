@@ -5,6 +5,7 @@ import { loadIcons } from "./file-icons";
 
 export interface AskedChange {
   readonly repo: string;
+  readonly commit?: string;
   readonly path: string;
   readonly from: string | null;
   readonly whole: boolean;

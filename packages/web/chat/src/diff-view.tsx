@@ -8,9 +8,8 @@ import {
   Tip,
   useLater,
 } from "@apex-hub/web-kit";
-import { ArrowDown, ArrowUp, Columns2, LoaderCircle, Rows2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Columns2, File, LoaderCircle, Rows2, X } from "lucide-react";
 import {
-  type CSSProperties,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -30,8 +29,9 @@ import {
   watchTheme,
 } from "./code-painter";
 import { type Diff, diffOf } from "./diff-blocks";
-import { DiffPanes, DiffRuler, guidesOf, indentOf, type Pane, panesOf, widthOf } from "./diff-panes";
+import { DiffPanes, DiffRuler, measureOf, measureStyle, type Pane, panesOf } from "./diff-panes";
 import { FileIcon, fileIcon } from "./file-icons";
+import { useOverChat, useWide } from "./over-chat";
 import { shownPath } from "./patch-lines";
 import { countOf, StateLetter, splitPath } from "./repo-list";
 import { fileKey, type WorktreePort } from "./use-tree";
@@ -39,6 +39,8 @@ import { fileKey, type WorktreePort } from "./use-tree";
 export interface PickedFile {
   readonly repo: string;
   readonly file: ChangedFile;
+  readonly commit?: string;
+  readonly change?: number;
 }
 
 type Note = "same" | "binary" | "long" | null;
@@ -56,7 +58,6 @@ const TWO_COLUMNS_FROM = 896;
 const COLORS_WAIT_MS = 200;
 const ALL_NEAR_LINES = 800;
 const COLUMNS_KEY = "apex.diff.v1";
-const BUSY_ELSEWHERE = '.dialog, [role="menu"]:not([data-closed]), [role="listbox"]:not([data-closed])';
 const ONE_SIDED: ReadonlySet<string> = new Set(["added", "deleted", "untracked"]);
 
 function keptColumns(): boolean {
@@ -75,23 +76,6 @@ function keepColumns(two: boolean): void {
   }
 }
 
-const placeOfView = (): Element =>
-  document.querySelector("[data-active] > .pane-body") ??
-  document.querySelector(".workspace-main") ??
-  document.body;
-
-function useWide(element: Element): boolean {
-  const [wide, setWide] = useState(false);
-  useLayoutEffect(() => {
-    const measure = (): void => setWide(element.clientWidth >= TWO_COLUMNS_FROM);
-    measure();
-    const watcher = new ResizeObserver(measure);
-    watcher.observe(element);
-    return () => watcher.disconnect();
-  }, [element]);
-  return wide;
-}
-
 const NONE_OPEN: ReadonlySet<number> = new Set();
 const NO_PANES: readonly Pane[] = [];
 const TWO_SIDES = ["old", "now"] as const;
@@ -107,6 +91,8 @@ export function DiffView({
   gone,
   asking,
   paint = paintInWorker,
+  place,
+  onFile,
   onClose,
 }: {
   readonly i18n: I18n;
@@ -116,11 +102,14 @@ export function DiffView({
   readonly gone: boolean;
   readonly asking: boolean;
   readonly paint?: PaintCode;
+  readonly place?: Element | null;
+  readonly onFile?: () => void;
   readonly onClose: () => void;
 }) {
-  const { repo, file } = picked;
+  const { repo, file, commit, change = 0 } = picked;
   const { path, from } = file;
-  const key = fileKey(repo, path);
+  const key = fileKey(repo, commit === undefined ? path : `${commit}\0${path}`);
+  const seenTree = commit === undefined ? tree : null;
   const [shown, setShown] = useState<Shown | null>(null);
   const [opened, setOpened] = useState(NONE_OPEN);
   const [asksTwo, setAsksTwo] = useState(keptColumns);
@@ -129,12 +118,12 @@ export function DiffView({
   latest.current = picked;
   const drawnNow = useRef(shown);
   drawnNow.current = shown;
-  const [home] = useState(placeOfView);
-  const wide = useWide(home);
+  const home = useOverChat(place, onClose);
+  const wide = useWide(home, TWO_COLUMNS_FROM);
   const old = shown !== null && shown.key !== key;
   const slow = useLater(shown === null || old);
   useEffect(() => {
-    let wanted = tree !== null;
+    let wanted = seenTree !== null || commit !== undefined;
     if (!wanted) {
       return;
     }
@@ -144,7 +133,7 @@ export function DiffView({
           ? { ...last, problem: null }
           : { ...latest.current, key, patch, diff, note, colors, problem: null },
       );
-    port.patch({ repo, path, from, whole: true }).then(
+    port.patch({ repo, path, from, whole: true, ...(commit === undefined ? {} : { commit }) }).then(
       async ({ patch, cut, binary }) => {
         const last = drawnNow.current;
         if (!wanted || (last?.key === key && last.patch === patch && last.problem === null)) {
@@ -180,7 +169,7 @@ export function DiffView({
     return () => {
       wanted = false;
     };
-  }, [i18n, port, tree, key, repo, path, from, paint]);
+  }, [i18n, port, seenTree, key, repo, path, from, commit, paint]);
   const theme = useSyncExternalStore(watchTheme, themeNow);
   useEffect(() => {
     const last = drawnNow.current;
@@ -197,53 +186,30 @@ export function DiffView({
       wanted = false;
     };
   }, [paint, theme]);
-  useEffect(() => {
-    const chat = home.querySelector<HTMLElement>(":scope > .chat");
-    chat?.toggleAttribute("inert", true);
-    return () => {
-      chat?.toggleAttribute("inert", false);
-    };
-  }, [home]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      const typing = event.target instanceof Element && event.target.matches("input, textarea");
-      if (event.key === "Escape" && !typing && document.querySelector(BUSY_ELSEWHERE) === null) {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
   const seen = shown?.key;
   useLayoutEffect(() => {
     const box = body.current;
     setOpened(NONE_OPEN);
     if (box !== null && seen !== undefined) {
-      const first = box.querySelector<HTMLElement>(".dv-change");
+      const changes = box.querySelectorAll<HTMLElement>(".dv-pane:last-child .dv-change");
+      const first = changes[change] ?? changes[0] ?? null;
       box.scrollTop = first === null ? 0 : first.offsetTop - box.clientHeight / 3;
       focusGently(box);
       for (const pane of box.querySelectorAll(".dv-scroll")) {
         pane.scrollLeft = 0;
       }
     }
-  }, [seen]);
+  }, [seen, change]);
   const two = wide && asksTwo && shown !== null && !ONE_SIDED.has(shown.file.state);
-  const place = useRef(0);
+  const spot = useRef(0);
   useLayoutEffect(() => {
     const box = body.current;
-    if (box !== null && place.current > 0 && typeof two === "boolean") {
-      box.scrollTop = place.current * box.scrollHeight;
-      place.current = 0;
+    if (box !== null && spot.current > 0 && typeof two === "boolean") {
+      box.scrollTop = spot.current * box.scrollHeight;
+      spot.current = 0;
     }
   }, [two]);
-  const guides = useMemo(() => {
-    const { old = [], now = [] } = shown?.diff ?? {};
-    const indent = indentOf(now.length > 0 ? now : old);
-    const longest = [...old, ...now].reduce((most, line) => Math.max(most, widthOf(line, indent)), 0);
-    return { indent, longest, old: guidesOf(old, indent), now: guidesOf(now, indent) };
-  }, [shown?.diff]);
+  const guides = useMemo(() => measureOf(shown?.diff ?? null), [shown?.diff]);
   const state = shown?.file.state;
   const panes = useMemo(() => {
     const sides = two
@@ -272,7 +238,7 @@ export function DiffView({
   };
   const changeColumns = (): void => {
     const box = body.current;
-    place.current = box === null ? 0 : box.scrollTop / box.scrollHeight;
+    spot.current = box === null ? 0 : box.scrollTop / box.scrollHeight;
     keepColumns(!asksTwo);
     setAsksTwo(!asksTwo);
   };
@@ -286,11 +252,6 @@ export function DiffView({
     .filter((part) => part !== "")
     .join("/");
   const diff = drawn?.diff ?? null;
-  const measures: CSSProperties & Record<`--dv-${"indent" | "longest" | "digits"}`, number> = {
-    "--dv-indent": guides.indent,
-    "--dv-longest": guides.longest,
-    "--dv-digits": diff?.digits ?? 1,
-  };
   const far = diff !== null && diff.now.length + diff.removed > ALL_NEAR_LINES;
   return createPortal(
     <section className="diff-view" aria-label={i18n.t("chat.diff.title", { path: name })}>
@@ -304,6 +265,7 @@ export function DiffView({
           <p>
             {where === "" ? null : <code title={where}>{where}</code>}
             <ChangeCount changes={countOf([diff ?? head.file])} />
+            {commit === undefined ? null : <code>{commit.slice(0, 7)}</code>}
             {gone && !old ? <span className="dv-gone">{i18n.t("chat.diff.gone")}</span> : null}
           </p>
         </div>
@@ -350,6 +312,18 @@ export function DiffView({
             </button>
           </Tip>
         )}
+        {onFile === undefined ? null : (
+          <Tip label={i18n.t("chat.files.open")}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label={i18n.t("chat.files.open")}
+              onClick={onFile}
+            >
+              <File className="icon-sm" />
+            </button>
+          </Tip>
+        )}
         <Tip label={i18n.t("chat.worktree.close")}>
           <button
             type="button"
@@ -368,7 +342,7 @@ export function DiffView({
           ref={body}
           aria-label={name}
           aria-busy={drawn === null || undefined}
-          style={measures}
+          style={measureStyle(guides, diff)}
           tabIndex={-1}
         >
           {slow ? (

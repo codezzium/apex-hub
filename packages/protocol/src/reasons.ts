@@ -117,6 +117,8 @@ export const REASONS = {
   preview_misses_page: reason("invalid", "the patterns do not cover the page itself", []),
   preview_bad_pattern: reason("invalid", "the pattern {pattern} cannot be read", ["pattern"]),
   no_worktree: reason("internal", "{machine} sent no list of changes", ["machine"]),
+  no_listing: reason("internal", "{machine} sent no list of files", ["machine"]),
+  commit_gone: reason("not_found", "this commit is not in the repository any more", []),
   nothing_to_fork: reason("conflict", "claude has not answered anything before this point", []),
   conversation_gone: reason("not_found", "claude no longer has this conversation on {machine}", ["machine"]),
   history_missing: reason("not_found", "the history of this copy is no longer on {machine}", ["machine"]),

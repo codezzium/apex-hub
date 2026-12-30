@@ -2,7 +2,15 @@ import type { Transport } from "@apex-hub/machine-ssh";
 import { stubTransport } from "@apex-hub/machine-ssh/testing";
 import { FILE_EXIT, FileMachine } from "@apex-hub/server-attachments/testing";
 import { DiskOfFiles, readsFile } from "@apex-hub/server-files/testing";
-import { entriesAnswer, patchAnswer, reposAnswer, worktreeAnswer } from "./changes";
+import {
+  commitAnswer,
+  entriesAnswer,
+  listingAnswer,
+  logAnswer,
+  patchAnswer,
+  reposAnswer,
+  worktreeAnswer,
+} from "./changes";
 import { isPastList, isWholeRecord, pastAnswer, streamWhole } from "./past";
 import { samplePicture } from "./samples";
 
@@ -238,6 +246,15 @@ export function fakeMachine(
         return answer(
           "apex\ninternet yes\nhttps yes\nclosed 10.196.99.1 yes\nclosed 192.168.1.20 yes\nend\n",
         );
+      }
+      if (command.includes("/apex-listing")) {
+        return answer(listingAnswer(argumentsOf(command)));
+      }
+      if (command.includes("/apex-log")) {
+        return answer(logAnswer(argumentsOf(command)));
+      }
+      if (command.includes("/apex-commit")) {
+        return answer(commitAnswer(argumentsOf(command)));
       }
       if (command.includes("/apex-worktree") && !command.includes("/apex-patch")) {
         return answer(worktreeAnswer(argumentsOf(command)[0] ?? ""));
