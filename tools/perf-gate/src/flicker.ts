@@ -852,6 +852,19 @@ const lineScenarios = (): readonly Scenario[] => [
     after: [readyAgain],
   },
   {
+    name: "line: Claude goes on while it waits",
+    setup: [
+      ...working("slow 200"),
+      send,
+      inLineNow,
+      holdAnswers,
+      `new Promise((done) => setTimeout(done, 3000))`,
+    ],
+    act: letAnswersIn,
+    expect: `${lineOf} === 'SıradaŞimdi gönderDüzenleSil' && document.querySelector('.chat-list > li:last-child').matches('.ev-user')`,
+    after: stopAgain,
+  },
+  {
     name: "line: an interrupt",
     setup: [...working("slow 200"), send, inLineNow],
     act: interrupt,

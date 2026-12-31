@@ -1715,7 +1715,7 @@ function sameRow(a: Row, b: Row): boolean {
     );
   }
   if (a.type === "user" && b.type === "user") {
-    return a.state === b.state && a.untaken === b.untaken;
+    return a.state === b.state && a.untaken === b.untaken && a.late === b.late;
   }
   if (a.type === "notice" && b.type === "notice" && a.subtype === "peer_held") {
     return a.data === b.data;
@@ -1756,10 +1756,7 @@ export function movesInSight(rows: readonly Row[]): boolean {
     );
 }
 
-const betweenTurns = (rows: readonly Row[]): boolean => {
-  const last = rows.at(-1)?.type;
-  return last === "user" || last === "result";
-};
+const betweenTurns = (last: Row | undefined): boolean => last?.type === "user" || last?.type === "result";
 
 const THOUGHT_HOLD_MS = 300;
 const SENT_NOW_MS = 3000;
@@ -1802,6 +1799,7 @@ function WorkingSign({ i18n, on }: { readonly i18n: I18n; readonly on: boolean }
 interface Shown {
   readonly rows: Row[];
   readonly blocks: Presented["blocks"];
+  readonly open: boolean;
 }
 
 function useStableRows(sessionId: string, items: readonly ItemLike[], whole: boolean): Shown {
@@ -1810,13 +1808,14 @@ function useStableRows(sessionId: string, items: readonly ItemLike[], whole: boo
     const previous = cache.current.sessionId === sessionId ? cache.current.presented : null;
     const presented = presentMore(previous, items, whole);
     cache.current = { sessionId, presented };
-    const { blocks } = presented;
+    const { blocks, open } = presented;
     if (presented.resumed || previous === null) {
-      return { rows: [...shownRows(presented)], blocks };
+      return { rows: [...shownRows(presented)], blocks, open };
     }
     return {
       rows: stabilizeRows(new Map(previous.rows.map((row) => [row.key, row])), shownRows(presented)).rows,
       blocks,
+      open,
     };
   }, [sessionId, items, whole]);
 }
@@ -1934,9 +1933,14 @@ const TOOK_IT: ReadonlySet<ChatStatus> = new Set([
   "failed",
 ]);
 
+const isLate = (row: Row | undefined): boolean => row?.type === "user" && row.late === true;
+
+const endOfTalk = (rows: readonly Row[], open: boolean): number =>
+  rows.findLastIndex((row) => !isLate(row) && !(open && row.type === "user" && row.unsent === true)) + 1;
+
 function lastTalk(rows: readonly Row[]): number {
   let index = rows.length - 1;
-  while (rows[index]?.type === "permission") {
+  for (let row = rows[index]; row?.type === "permission" || isLate(row); row = rows[index]) {
     index -= 1;
   }
   return index;
@@ -2019,14 +2023,14 @@ function withDrafts(
   if (drafts === undefined || drafts.size === 0) {
     return rows;
   }
-  const seq = rows.at(-1)?.seq ?? 0;
+  const seq = lastSeq(rows);
   const extra: Row[] = [];
   for (const [key, text] of drafts) {
     if (!isWritten(key, blocks) && text.trim() !== "") {
       extra.push({ type: "assistant", key, seq, text, draft: true });
     }
   }
-  return extra.length === 0 ? rows : [...rows, ...extra];
+  return extra.length === 0 ? rows : rows.toSpliced(endOfTalk(rows, false), 0, ...extra);
 }
 
 function withOutgoing(
@@ -2038,7 +2042,7 @@ function withOutgoing(
     return rows;
   }
   const recent = new Set(rows.slice(-OUTGOING_REACH).map((row) => row.key));
-  const seq = rows.at(-1)?.seq ?? 0;
+  const seq = lastSeq(rows);
   const extra: Row[] = [];
   for (const message of outgoing) {
     const key = userKey(message.opId);
@@ -2094,7 +2098,7 @@ export function ChatView(props: ChatViewProps) {
   const inPast = newer !== "none";
   const place = props.place === undefined || props.place === 0 ? session.id : `${session.id}@${props.place}`;
   const outgoing = inPast ? undefined : props.outgoing;
-  const { rows: stable, blocks } = useStableRows(place, props.items, older === "none");
+  const { rows: stable, blocks, open } = useStableRows(place, props.items, older === "none");
   const offline = props.offline === true;
   const working = !inPast && (session.status === "busy" || session.status === "starting");
   const problem = inPast ? null : (session.problem ?? null);
@@ -2104,7 +2108,7 @@ export function ChatView(props: ChatViewProps) {
     held.current = { sessionId: place, seq: 0 };
   }
   if (loaded && !inPast && (waits || problem !== null || session.status === "failed")) {
-    held.current.seq = stable.at(-1)?.seq ?? 0;
+    held.current.seq = lastSeq(stable);
   }
   const sentUpTo = !waits && problem === null && TOOK_IT.has(session.status) ? held.current.seq : 0;
   const said = useMemo(
@@ -2440,7 +2444,7 @@ export function ChatView(props: ChatViewProps) {
       sessionId: place,
       heads: headsOf(rows, rowSizes),
       window: range,
-      seq: rows.at(-1)?.seq ?? 0,
+      seq: lastSeq(rows),
       opened: opened.current.keys,
       sizes: sizes.current,
     };
@@ -2617,7 +2621,7 @@ export function ChatView(props: ChatViewProps) {
     }
     settled.current = place;
     const before = places?.get(place);
-    const wentOn = (rows.at(-1)?.seq ?? 0) > (before?.seq ?? 0) && !WORKING.has(session.status);
+    const wentOn = lastSeq(rows) > (before?.seq ?? 0) && !WORKING.has(session.status);
     if (
       before?.anchor == null ||
       wentOn ||
@@ -2735,7 +2739,32 @@ export function ChatView(props: ChatViewProps) {
       observer.disconnect();
     };
   }, [askOlder, refit, hold, capture]);
+  const talkEnd = endOfTalk(rows, open);
   const mounted = rows.slice(range.start, range.end);
+  const waitsBelow = talkEnd < rows.length;
+  const signs = (
+    <>
+      {session.compacting && !inPast ? (
+        <p className="log-thinking log-compacting">
+          <Minimize2 className="icon-sm compact-ic" />
+          <span>{i18n.t("chat.compacting")}</span>
+        </p>
+      ) : null}
+      {retry === null ? null : <RetrySign i18n={i18n} retry={retry} />}
+      {retry === null && !inPast ? (
+        <ThinkingSign
+          key={session.id}
+          i18n={i18n}
+          thinking={session.thinking}
+          goesOn={
+            session.status === "busy" &&
+            betweenTurns(rows[talkEnd - 1]) &&
+            performance.now() - sentNow.current < SENT_NOW_MS
+          }
+        />
+      ) : null}
+    </>
+  );
   const opening = !loaded || firstShown.current?.sessionId !== place;
   if (firstShown.current?.sessionId !== place) {
     firstShown.current = { sessionId: place, at: new Map() };
@@ -2854,21 +2883,33 @@ export function ChatView(props: ChatViewProps) {
               <>
                 {range.before > 0 ? <div className="log-gap" style={{ height: range.before }} /> : null}
                 <ol className="chat-list" ref={list}>
-                  {mounted.map((row, offset) => {
-                    const index = range.start + offset;
-                    return (
-                      <ChatRow
-                        key={row.key}
-                        row={row}
-                        i18n={i18n}
-                        actions={actions}
-                        enter={entering(row)}
-                        gap={gapOf(rows, index)}
-                        asking={row.type === "permission" && index > lastSaid ? asking : undefined}
-                        open={row.key === openKey}
-                      />
-                    );
-                  })}
+                  {mounted
+                    .map((row, offset) => {
+                      const index = range.start + offset;
+                      return (
+                        <ChatRow
+                          key={row.key}
+                          row={row}
+                          i18n={i18n}
+                          actions={actions}
+                          enter={entering(row)}
+                          gap={gapOf(rows, index)}
+                          asking={row.type === "permission" && index > lastSaid ? asking : undefined}
+                          open={row.key === openKey}
+                        />
+                      );
+                    })
+                    .toSpliced(
+                      Math.max(0, talkEnd - range.start),
+                      0,
+                      ...(waitsBelow
+                        ? [
+                            <li key="signs" className="log-signs">
+                              {signs}
+                            </li>,
+                          ]
+                        : []),
+                    )}
                 </ol>
                 {range.after > 0 ? <div className="log-gap" style={{ height: range.after }} /> : null}
               </>
@@ -2888,13 +2929,7 @@ export function ChatView(props: ChatViewProps) {
               member={member}
               seenAt={session.checkedAt == null ? undefined : formatMoment(i18n, session.checkedAt)}
             />
-            {session.compacting && !inPast ? (
-              <p className="log-thinking log-compacting">
-                <Minimize2 className="icon-sm compact-ic" />
-                <span>{i18n.t("chat.compacting")}</span>
-              </p>
-            ) : null}
-            {retry === null ? null : <RetrySign i18n={i18n} retry={retry} />}
+            {waitsBelow ? null : signs}
             <WorkingSign
               i18n={i18n}
               on={
@@ -2907,18 +2942,6 @@ export function ChatView(props: ChatViewProps) {
                 !movesInSight(rows)
               }
             />
-            {retry === null && !inPast ? (
-              <ThinkingSign
-                key={session.id}
-                i18n={i18n}
-                thinking={session.thinking}
-                goesOn={
-                  session.status === "busy" &&
-                  betweenTurns(rows) &&
-                  performance.now() - sentNow.current < SENT_NOW_MS
-                }
-              />
-            ) : null}
           </div>
         </div>
         {inPast ? (

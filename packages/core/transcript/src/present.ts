@@ -122,6 +122,7 @@ export type Row =
       readonly waiting?: boolean;
       readonly state?: MessageState;
       readonly untaken?: boolean;
+      readonly late?: boolean;
     }
   | {
       readonly type: "assistant";
@@ -381,7 +382,7 @@ function endOfTurn(
   let answer: string | undefined;
   for (let index = rows.length - 1; index >= 0 && answer === undefined; index--) {
     const row = rows[index];
-    if (row?.type === "user" || row?.type === "result") {
+    if ((row?.type === "user" && row.late !== true) || row?.type === "result") {
       break;
     }
     answer = row?.type === "assistant" && !retracted.has(row.seq) ? row.text : undefined;
@@ -443,6 +444,8 @@ export interface Presented {
   readonly sent: ReadonlyMap<string, number>;
   readonly inLine: ReadonlySet<string>;
   readonly untaken: ReadonlySet<string>;
+  readonly late: ReadonlyMap<string, number>;
+  readonly placed: ReadonlyMap<number, readonly number[]>;
   readonly server: ReadonlyMap<string, ServerCall>;
   readonly peers: ReadonlyMap<string, string>;
   readonly held: ReadonlyMap<string, number>;
@@ -452,7 +455,24 @@ export interface Presented {
   readonly retracted: ReadonlySet<number>;
 }
 
-export function shownRows({ rows, retracted }: Pick<Presented, "rows" | "retracted">): readonly Row[] {
+function inReadingOrder({ rows, late, placed }: Pick<Presented, "rows" | "late" | "placed">): readonly Row[] {
+  if (late.size + placed.size === 0) {
+    return rows;
+  }
+  const below = [...late.values()].sort((a, b) => a - b);
+  const away = new Set([...below, ...[...placed.values()].flat()]);
+  const order: number[] = [];
+  for (let index = 0; index <= rows.length; index++) {
+    order.push(...(placed.get(index) ?? []), ...(away.has(index) ? [] : [index]));
+  }
+  return [...order, ...below].flatMap((index) => rows[index] ?? []);
+}
+
+export function shownRows(
+  presented: Pick<Presented, "rows" | "retracted" | "late" | "placed">,
+): readonly Row[] {
+  const { retracted } = presented;
+  const rows = inReadingOrder(presented);
   return retracted.size === 0 ? rows : rows.filter(({ seq }) => !retracted.has(seq));
 }
 
@@ -579,6 +599,8 @@ export function presentMore(
   const sent = resume ? new Map(previous.sent) : new Map<string, number>();
   const inLine = resume ? new Set(previous.inLine) : new Set<string>();
   const untaken = resume ? new Set(previous.untaken) : new Set<string>();
+  const late = resume ? new Map(previous.late) : new Map<string, number>();
+  const placed = resume ? new Map(previous.placed) : new Map<number, readonly number[]>();
   const server = resume ? new Map(previous.server) : new Map<string, ServerCall>();
   const peers = resume ? new Map(previous.peers) : new Map<string, string>();
   const held = resume ? new Map(previous.held) : new Map<string, number>();
@@ -601,7 +623,7 @@ export function presentMore(
   const turnHas = (subtype: string): boolean => {
     for (let index = rows.length - 1; index >= 0; index--) {
       const row = rows[index];
-      if (row === undefined || row.type === "user" || row.type === "result") {
+      if (row === undefined || (row.type === "user" && row.late !== true) || row.type === "result") {
         return false;
       }
       if (row.type === "notice" && row.subtype === subtype) {
@@ -624,11 +646,42 @@ export function presentMore(
       stand(uuid, null);
     }
   };
+  const goBelow = (uuid: string): void => {
+    const index = sent.get(uuid);
+    const row = index === undefined ? undefined : rows[index];
+    if (index !== undefined && row?.type === "user" && !late.has(uuid)) {
+      late.set(uuid, index);
+      rows[index] = { ...row, late: true };
+    }
+  };
+  const settle = (uuid: string): void => {
+    const index = late.get(uuid);
+    const row = index === undefined ? undefined : rows[index];
+    if (index !== undefined && row?.type === "user") {
+      const { late: _late, ...rest } = row;
+      late.delete(uuid);
+      rows[index] = rest;
+      if (index + 1 < rows.length) {
+        placed.set(rows.length, [...(placed.get(rows.length) ?? []), index]);
+      }
+    }
+  };
+  const settleWhere = (over: (uuid: string, row: Row | undefined) => boolean): void => {
+    for (const [uuid, index] of [...late]) {
+      if (over(uuid, rows[index])) {
+        settle(uuid);
+      }
+    }
+  };
+  const settleUnread = (): void =>
+    settleWhere((_uuid, row) => row?.type === "user" && row.state === "unread");
+  const settleSent = (): void => settleWhere((uuid) => !inLine.has(uuid));
   const openTurn = (): void => {
     if (!open) {
       open = true;
       for (const uuid of inLine) {
         stand(uuid, "queued");
+        goBelow(uuid);
       }
     }
   };
@@ -646,26 +699,33 @@ export function presentMore(
       inLine.add(uuid);
       if (open) {
         stand(uuid, "queued");
+        goBelow(uuid);
       }
       return;
     }
     const unread = inLine.delete(uuid) && (state === "cancelled" || state === "discarded");
     stand(uuid, unread ? "unread" : null);
+    if (!unread || !open) {
+      settle(uuid);
+    }
   };
   const lineNotice = (subtype: string | null, visible: boolean, data: Json | null): void => {
     if (subtype === "delivery_dropped") {
       for (const opId of Array.isArray(data?.opIds) ? data.opIds : []) {
         if (typeof opId === "string") {
           stand(opId, visible ? null : "unread");
+          settle(opId);
         }
       }
     } else if (subtype === "delivery_failed") {
       takeAll();
+      settleSent();
     } else if (subtype === "run_ended" || subtype === "forked") {
       takeAll();
       for (const uuid of inLine) {
         stand(uuid, "unread");
       }
+      settleWhere(() => true);
       inLine.clear();
       open = false;
       cutServer();
@@ -940,6 +1000,9 @@ export function presentMore(
         ...(files.length === 0 ? {} : { files }),
         ...(id === null ? {} : { untaken: true }),
       });
+      if (id !== null && (open || late.size > 0)) {
+        goBelow(id);
+      }
       continue;
     }
     if (item.kind === "stderr") {
@@ -1069,7 +1132,9 @@ export function presentMore(
     if (item.kind === "assistant") {
       if (!open) {
         takeAll();
+        settleSent();
       }
+      settleUnread();
       openTurn();
       retract(json.supersedes, at);
       if (
@@ -1254,6 +1319,7 @@ export function presentMore(
         json.is_error !== true &&
         (turnHas("prompt_blocked") || turnHas("compact_failed") || (brief(json) && (duration ?? 0) < 1000))
       ) {
+        settleUnread();
         continue;
       }
       rows.push({
@@ -1267,6 +1333,7 @@ export function presentMore(
         at: item.ts,
         ...endOfTurn(rows, json, retracted),
       });
+      settleUnread();
       continue;
     }
     if (item.visible) {
@@ -1287,6 +1354,8 @@ export function presentMore(
     sent,
     inLine,
     untaken,
+    late,
+    placed,
     server,
     peers,
     held,

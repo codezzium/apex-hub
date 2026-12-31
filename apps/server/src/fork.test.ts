@@ -309,8 +309,8 @@ describe("a copy of a session", () => {
         "assistant: zero",
         "user: run the tests",
         "user: do not touch the prices",
-        "user: and write it in Turkish (unread)",
         "assistant: All right.",
+        "user: and write it in Turkish (unread)",
       ]);
       const points = (sessionId: string) =>
         hub.db.query("SELECT points FROM session_copies WHERE session_id = ?").get(sessionId);
@@ -383,10 +383,10 @@ describe("a copy of a session", () => {
       expect(now.text).toBe("use these prices");
       expect((await shownIn(hub, now.session.id)).slice(3)).toEqual([
         "user: then delete the old images (unread)",
-        "user: and tell me when you are done",
         "assistant: Almost.",
-        "user: use these prices (unread)",
+        "user: and tell me when you are done",
         "assistant: Done.",
+        "user: use these prices (unread)",
       ]);
       await end();
     },

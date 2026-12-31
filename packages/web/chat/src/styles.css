@@ -1802,10 +1802,14 @@ button.file-pic:focus-visible {
   animation: kit-rise var(--dur) var(--ease-out) backwards;
 }
 
-.chat[data-status="busy"] .chat-list > .ev-text:last-child .typeset > p:last-child::after,
 .chat[data-status="busy"]
   .chat-list
-  > .ev-text:last-child
+  > .ev-text:is(:last-child, :has(+ .log-signs))
+  .typeset
+  > p:last-child::after,
+.chat[data-status="busy"]
+  .chat-list
+  > .ev-text:is(:last-child, :has(+ .log-signs))
   .typeset
   > :is(ul, ol):last-child
   > li:last-child::after {

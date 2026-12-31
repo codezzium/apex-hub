@@ -367,6 +367,42 @@ describe("ChatView", () => {
     ]);
   });
 
+  test("a message in line waits below what Claude writes and thinks, and stays the same row when it is read", () => {
+    seq = 0;
+    const said = (id: string) =>
+      item("user_input", { message: { content: [{ type: "text", text: id }] } }, { opId: id });
+    const life = (id: string, state: string) =>
+      item("command_lifecycle", { command_uuid: id, state }, { visible: false });
+    const text = (words: string) =>
+      item("assistant", { message: { content: [{ type: "text", text: words }] } });
+    const busy = session({ status: "busy", thinking: { tokens: 10, seconds: 1 } });
+    const first = [said("bir"), life("bir", "started"), text("ilk")];
+    const going = { opId: "iki", text: "iki", accepted: true };
+    const drafts = new Map([["m:x:0", "yazıyorum"]]);
+    const { container } = render({ items: first, session: busy, outgoing: [going], drafts });
+    const lines = () =>
+      [...container.querySelectorAll(".chat-list > li")].map((row) =>
+        row.className === "log-signs"
+          ? "sign"
+          : row.getAttribute("data-key") === "m:x:0"
+            ? "draft"
+            : (row.querySelector(".bubble, .typeset")?.textContent?.trim() ?? row.className),
+      );
+    expect(lines()).toEqual(["bir", "ilk", "draft", "sign", "iki"]);
+    const row = container.querySelector('[data-key="u:iki"], [data-key$="iki"]');
+    const draw = (items: readonly ItemLike[], more: Partial<Parameters<typeof view>[0]> = {}) =>
+      act(() => root?.render(view({ items, session: busy, drafts, ...more })));
+    const waits = [...first, said("iki"), life("iki", "queued")];
+    draw(waits);
+    expect(lines()).toEqual(["bir", "ilk", "draft", "sign", "iki"]);
+    draw([...waits, text("sonra")], { drafts: new Map() });
+    expect(lines()).toEqual(["bir", "ilk", "sonra", "sign", "iki"]);
+    draw([...waits, text("sonra"), life("iki", "started"), text("okudum")], { drafts: new Map() });
+    expect(lines()).toEqual(["bir", "ilk", "sonra", "iki", "okudum"]);
+    expect(container.querySelector(".log-in > .log-thinking")).not.toBeNull();
+    expect(row?.isConnected).toBe(true);
+  });
+
   test("a text that Claude finished writing does not come back below the steps of a long turn", () => {
     seq = 0;
     const text = "Önce koda bakıyorum.";

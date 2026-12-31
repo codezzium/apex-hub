@@ -68,7 +68,11 @@ export function promptAbove(rows: readonly Row[], firstSeen: string | undefined)
 function firstSeenIn(log: HTMLElement, list: HTMLElement): string | undefined {
   const top = log.getBoundingClientRect().top + COVERED;
   for (const child of list.children) {
-    if (child instanceof HTMLElement && child.getBoundingClientRect().bottom > top) {
+    if (
+      child instanceof HTMLElement &&
+      child.dataset.key !== undefined &&
+      child.getBoundingClientRect().bottom > top
+    ) {
       return child.dataset.key;
     }
   }

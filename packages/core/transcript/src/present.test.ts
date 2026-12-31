@@ -10,6 +10,7 @@ import {
   presentsItem,
   retryOf,
   saysAll,
+  shownRows,
   toolSummary,
 } from "./present";
 
@@ -335,6 +336,82 @@ describe("a message that Claude has not read yet", () => {
     expect(states(items)).toEqual({ a: null, b: null });
     items.push(life("a", "started"));
     expect(states(items)).toEqual({ a: null, b: "queued" });
+  });
+
+  const order = (items: readonly ItemLike[]) =>
+    presentItems(items).map((row) =>
+      row.type === "user" || row.type === "assistant"
+        ? row.text
+        : row.type === "tool"
+          ? row.toolUseId
+          : row.type === "notice"
+            ? row.subtype
+            : row.type,
+    );
+  const text = (words: string) => assistant([{ type: "text", text: words }]);
+  const tool = (id: string) => assistant([{ type: "tool_use", id, name: "Bash", input: {} }]);
+
+  test("waits below everything Claude still does, and then stands where Claude took it", () => {
+    seq = 0;
+    const items = [said("a"), life("a", "started"), text("one"), said("b")];
+    expect(order(items)).toEqual(["a", "one", "b"]);
+    items.push(text("two"), life("b", "queued"), tool("t1"));
+    expect(order(items)).toEqual(["a", "one", "two", "t1", "b"]);
+    items.push(toolResult("t1", "ok"), life("b", "started"), text("three"));
+    expect(order(items)).toEqual(["a", "one", "two", "t1", "b", "three"]);
+    items.push(done(), life("b", "completed"), said("c"), life("c", "started"), text("four"));
+    expect(order(items)).toEqual(["a", "one", "two", "t1", "b", "three", "result", "c", "four"]);
+  });
+
+  test("several that wait keep their order, also when Claude takes them one after the other", () => {
+    seq = 0;
+    const items = [said("a"), life("a", "started"), said("b"), life("b", "queued"), text("one")];
+    items.push(said("c"), life("c", "queued"), text("two"));
+    expect(order(items)).toEqual(["a", "one", "two", "b", "c"]);
+    const together = [...items, life("b", "started"), life("c", "started"), text("three")];
+    expect(order(together)).toEqual(["a", "one", "two", "b", "c", "three"]);
+    items.push(life("b", "started"), text("three"));
+    expect(order(items)).toEqual(["a", "one", "two", "b", "three", "c"]);
+    items.push(done(), said("d"));
+    expect(order(items)).toEqual(["a", "one", "two", "b", "three", "result", "c", "d"]);
+    items.push(life("c", "started"), text("four"));
+    expect(order(items)).toEqual(["a", "one", "two", "b", "three", "result", "c", "four", "d"]);
+  });
+
+  test("one that was cut, taken back or left in a Claude that ended stays where that happened", () => {
+    for (const [end, own] of [
+      [life("b", "cancelled"), []],
+      [notice("run_ended", { reason: "stopped" }), ["run_ended"]],
+      [notice("delivery_dropped", { count: 1, opIds: ["b"], because: "stopped" }), ["delivery_dropped"]],
+      [notice("delivery_failed", { code: "delivery_failed", message: "x" }), ["delivery_failed"]],
+    ] as const) {
+      seq = 0;
+      const waits = end.subtype === "delivery_failed" ? [] : [life("b", "queued")];
+      const items = [said("a"), life("a", "started"), said("b"), ...waits, text("one"), end, text("two")];
+      expect(order(items)).toEqual(["a", "one", "b", ...own, "two"]);
+    }
+  });
+
+  test("one that is not sent because the turn was cut stands below the end of that turn", () => {
+    seq = 0;
+    const items = [said("a"), life("a", "started"), said("b"), life("b", "queued"), text("one")];
+    items.push(life("b", "cancelled"));
+    expect(order(items)).toEqual(["a", "one", "b"]);
+    items.push(done(), said("c"), life("c", "started"), text("two"));
+    expect(order(items)).toEqual(["a", "one", "result", "b", "c", "two"]);
+  });
+
+  test("the answer of a turn is found although a message waits, and rows made on from the last are the same", () => {
+    seq = 0;
+    const items = [said("a"), life("a", "started"), text("answer"), said("b"), life("b", "queued")];
+    items.push(done(), life("b", "started"), text("next"), said("c"), life("c", "queued"), text("more"));
+    const [end] = presentItems(items).filter((row) => row.type === "result");
+    expect(end).toMatchObject({ answer: "answer" });
+    let made: ReturnType<typeof presentMore> | null = null;
+    for (let count = 1; count <= items.length; count++) {
+      made = presentMore(made, items.slice(0, count), true);
+      expect([...shownRows(made)]).toEqual(presentItems(items.slice(0, count)));
+    }
   });
 
   test("a message given up or taken back with a line of its own carries no mark besides", () => {
