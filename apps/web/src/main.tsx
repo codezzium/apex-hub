@@ -29,6 +29,7 @@ import { DESK_TOOLS, loadSignIn, loadWords } from "./late";
 import { LiveApp } from "./live-app";
 import { browserAppearance, readLook } from "./look";
 import { webModules } from "./modules";
+import { nextFrame } from "./next-frame";
 import { browserOutbox, sendOnLeave } from "./outbox";
 import { browserPrefs, type LayoutPrefs } from "./prefs";
 import { comeBack } from "./returned";
@@ -63,10 +64,6 @@ function addStrings(i18n: I18n): I18n {
     i18n.add("spaces", l, SPACES_STRINGS[l]);
   }
   return i18n;
-}
-
-function nextFrame(flush: () => void): void {
-  requestAnimationFrame(() => flush());
 }
 
 const SIGNED_OUT_KEY = "apex.signedOut.v1";

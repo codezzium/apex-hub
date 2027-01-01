@@ -12,6 +12,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { loadWords } from "./late";
 import { LiveApp } from "./live-app";
+import { nextFrame } from "./next-frame";
 import { APP_STRINGS } from "./strings";
 
 let root: Root | null = null;
@@ -103,7 +104,10 @@ const says = (seq: number, text: string): SessionItem => ({
   }),
 });
 
-async function start(list: readonly SessionSummary[]) {
+async function start(
+  list: readonly SessionSummary[],
+  options: { readonly schedule?: (flush: () => void) => void } = {},
+) {
   const net = new FakeNet();
   const sync = createSyncClient({ url: "ws://hub.test/ws", build: "test", socket: net.factory });
   let ids = 0;
@@ -113,6 +117,7 @@ async function start(list: readonly SessionSummary[]) {
       ids += 1;
       return `op-${ids}`;
     },
+    ...options,
   });
   sync.start();
   net.last.open();
@@ -199,6 +204,25 @@ describe("a session tells that it works and that it is done", () => {
     expect(app.signs("a").done).toBe(false);
     await app.look("visible");
     expect(document.title).toBe("Oturum a · apex-hub");
+  });
+
+  test("a tab in the back, which draws no frames, still calls from its title", async () => {
+    const app = await start([summary("a", { status: "busy" })], { schedule: nextFrame });
+    await act(async () => Bun.sleep(100));
+    const { requestAnimationFrame: ask } = globalThis;
+    globalThis.requestAnimationFrame = () => 0;
+    try {
+      await app.look("hidden");
+      const over = { status: "ready", contentSeq: 3, headSeq: 3, said: "Bitti." } as const;
+      await app.send("sidebar", "upsert", summary("a", over));
+      await act(async () => Bun.sleep(1500));
+      expect(document.title).toBe("1 oturum cevap bekliyor · apex-hub");
+      await app.send("sidebar", "upsert", summary("a", { ...over, readSeq: 3 }));
+      await act(async () => Bun.sleep(600));
+      expect(document.title).toBe("apex-hub");
+    } finally {
+      globalThis.requestAnimationFrame = ask;
+    }
   });
 
   test("an end that is read on another device within a moment never shows here", async () => {
