@@ -428,8 +428,23 @@ describe("the form", () => {
     const side = show();
     side.choose("Duruma göre");
     expect(side.folders()).toEqual(["Seni bekleyen", "Çalışıyor", "Okunmamış", "Diğer"]);
-    expect(side.texts(".srow-g")).toEqual(["infra", "shop", "shop", "shop"]);
+    expect(side.texts(".srow-g")).toEqual([
+      "infra · build-server",
+      "shop · dev-box",
+      "shop · dev-box",
+      "shop · dev-box",
+    ]);
     expect(side.menuOf(side.all(".sgroup-h")[0])).toEqual([]);
+  });
+
+  test("sessions in a loop and pinned ones stand apart from their folder and name it with its machine", () => {
+    const loop = row("e", { title: "SEO", looping: true, gist: "Kurdum", ...infra });
+    const pin = row("f", { title: "Mağaza", pin: "all" });
+    const side = show({ sessions: [loop, pin, row("g", { gist: "Bitti" })] });
+    expect(side.folders().slice(0, 2)).toEqual(["Döngüdekiler", "Sabitlenenler"]);
+    expect(side.texts(".srow-g")).toEqual(["infra · build-server · Kurdum", "shop · dev-box", "Bitti"]);
+    side.draw({ sessions: [{ ...loop, machine: "dev-box" }, pin] });
+    expect(side.texts(".srow-g")).toEqual(["infra · Kurdum", "shop"]);
   });
 
   test("all sessions hide nothing, so there is nothing to clear", () => {

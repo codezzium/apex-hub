@@ -1,6 +1,7 @@
 export * from "./answer-slot";
 export * from "./arrival";
 export * from "./avatar";
+export * from "./avatar-initials";
 export * from "./checkbox";
 export * from "./cls";
 export * from "./combobox";

@@ -189,6 +189,7 @@ function SessionRow({
   onAnswer,
   onTitle,
   place,
+  machine,
   band,
 }: {
   readonly session: SidebarSession;
@@ -202,6 +203,7 @@ function SessionRow({
   readonly onAnswer?: (id: string, question: QuickQuestion, choice: string) => void;
   readonly onTitle: ((title: string | null) => void) | null;
   readonly place: string;
+  readonly machine: string;
   readonly band: string;
 }) {
   const held = useHold(isWorking(latest), WORK_SIGN_MS);
@@ -216,7 +218,7 @@ function SessionRow({
   const { call, onAnimationEnd } = useCall(session.status);
   const done = tellsDone(session, attended);
   const { arrives, onArrived } = useArrival(done);
-  const gist = [place, session.gist].filter((part) => part !== "").join(" · ");
+  const gist = [machine, session.gist].filter((part) => part !== "").join(" · ");
   const { ask } = latest;
   const workLabel = i18n.t(session.status === "background" ? "sidebar.background" : "sidebar.working");
   const dwell = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -333,7 +335,12 @@ function SessionRow({
               </Tip>
             ) : null}
           </span>
-          {gist === "" ? null : <span className="srow-g">{gist}</span>}
+          {place + gist === "" ? null : (
+            <span className="srow-g">
+              {place === "" ? null : <span className="srow-place">{place}</span>}
+              {place === "" || gist === "" ? gist : ` · ${gist}`}
+            </span>
+          )}
         </span>
         <time className="srow-time">{relativeTime(i18n, now, session.updatedAt)}</time>
       </button>
@@ -460,6 +467,7 @@ function Group({
                   i18n={i18n}
                   now={props.now}
                   place={folder ? "" : (names.get(session.id) ?? "")}
+                  machine={folder || oneMachine ? "" : session.machine}
                   band={rowBand(session, view.activeFirst, folder)}
                   onSelect={props.onSelect}
                   onTitle={renaming === session.id ? onTitle : null}

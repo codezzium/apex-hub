@@ -541,6 +541,14 @@
   white-space: nowrap;
 }
 
+.srow-place {
+  display: inline-block;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
 .srow[data-status="waiting"] .srow-g {
   color: var(--warn);
 }

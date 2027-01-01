@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Avatar, avatarInitials } from "./avatar";
+import { Avatar } from "./avatar";
+import { avatarInitials } from "./avatar-initials";
 import { Dialog } from "./dialog";
 import { Progress, progressPercent } from "./progress";
 import { Spinner, spinnerClass } from "./spinner";
